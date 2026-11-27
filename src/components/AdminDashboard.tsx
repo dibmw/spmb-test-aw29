@@ -32,6 +32,7 @@ import {
   Zap,
   Upload,
   FileDown,
+  AlertTriangle,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import {
@@ -351,14 +352,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [studentTimeInputs, setStudentTimeInputs] = useState<StudentTimeInputs>(
     createEmptyTimeInputs,
   );
+  const [duplicateStudentConfirm, setDuplicateStudentConfirm] = useState<{
+    existing: SiswaJadwal;
+    incoming: SiswaJadwal;
+  } | null>(null);
 
   // Bulk Import CSV/Excel State
   const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
   const [bulkImportFile, setBulkImportFile] = useState<File | null>(null);
   const [bulkParsedData, setBulkParsedData] = useState<SiswaJadwal[]>([]);
   const [bulkParseErrors, setBulkParseErrors] = useState<string[]>([]);
-  const [bulkOverlapCount, setBulkOverlapCount] = useState<number>(0);
+  const [showOnlyBulkDuplicates, setShowOnlyBulkDuplicates] = useState(false);
+  const [isBulkDuplicateConfirmOpen, setIsBulkDuplicateConfirmOpen] =
+    useState(false);
   const [isImporting, setIsImporting] = useState(false);
+
+  const existingIdMap = useMemo(() => {
+    const map = new Map<string, SiswaJadwal>();
+    jadwalList.forEach((s) => {
+      map.set(String(s.id).trim().toUpperCase(), s);
+    });
+    return map;
+  }, [jadwalList]);
+
+  const bulkDuplicateRows = useMemo(
+    () =>
+      bulkParsedData.filter((row) =>
+        existingIdMap.has(String(row.id).trim().toUpperCase()),
+      ),
+    [bulkParsedData, existingIdMap],
+  );
+
+  const bulkNewRows = useMemo(
+    () =>
+      bulkParsedData.filter(
+        (row) => !existingIdMap.has(String(row.id).trim().toUpperCase()),
+      ),
+    [bulkParsedData, existingIdMap],
+  );
+
+  const bulkOverlapCount = bulkDuplicateRows.length;
 
   // Sync Penguji from Spreadsheet State
   const [isSyncingPenguji, setIsSyncingPenguji] = useState(false);
@@ -935,7 +968,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     ) {
       showToast(
         "Form Tidak Lengkap",
-        "ID, nama, kelas, jenis kelamin, dan tanggal ujian wajib diisi!",
+        "ID / NIS, nama, kelas, jenis kelamin, dan tanggal ujian wajib diisi!",
         "error",
       );
       return;
@@ -971,8 +1004,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       return;
     }
 
+    const cleanId = studentFormData.id.trim();
     const payload: SiswaJadwal = {
       ...studentFormData,
+      id: cleanId,
       gender,
       waktu_all: summarizeWaktuAll(
         studentFormData.waktu_alq_arab,
@@ -981,9 +1016,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ),
     };
 
+    if (!isEditMode) {
+      const existingStudent = existingIdMap.get(cleanId.toUpperCase());
+      if (existingStudent) {
+        setDuplicateStudentConfirm({
+          existing: existingStudent,
+          incoming: payload,
+        });
+        return;
+      }
+    }
+
     const res = apiService.saveJadwal(payload, isEditMode);
     if (res.success) {
       showToast("Berhasil", res.message, "success");
+      setIsStudentModalOpen(false);
+      onDataChanged();
+    } else {
+      showToast("Gagal", res.message, "error");
+    }
+  };
+
+  const handleConfirmOverwriteStudent = () => {
+    if (!duplicateStudentConfirm) return;
+    const res = apiService.saveJadwal(duplicateStudentConfirm.incoming, true);
+    setDuplicateStudentConfirm(null);
+    if (res.success) {
+      showToast(
+        "Data Diperbarui",
+        `Data siswa dengan ID / NIS "${duplicateStudentConfirm.incoming.id}" berhasil ditimpa.`,
+        "success",
+      );
       setIsStudentModalOpen(false);
       onDataChanged();
     } else {
@@ -1148,7 +1211,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setBulkImportFile(null);
     setBulkParsedData([]);
     setBulkParseErrors([]);
-    setBulkOverlapCount(0);
+    setShowOnlyBulkDuplicates(false);
+    setIsBulkDuplicateConfirmOpen(false);
     setIsBulkImportOpen(true);
   };
 
@@ -1163,17 +1227,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setBulkImportFile(file);
       setBulkParsedData(res.valid);
       setBulkParseErrors(res.errors);
-
-      const existingIds = new Set(
-        jadwalList.map((s) => String(s.id).trim().toUpperCase()),
-      );
-      let overlaps = 0;
-      res.valid.forEach((s) => {
-        if (existingIds.has(String(s.id).trim().toUpperCase())) {
-          overlaps++;
-        }
-      });
-      setBulkOverlapCount(overlaps);
+      setShowOnlyBulkDuplicates(false);
+      setIsBulkDuplicateConfirmOpen(false);
 
       if (res.valid.length === 0) {
         showToast(
@@ -1200,17 +1255,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const handleConfirmBulkImport = async () => {
-    if (bulkParsedData.length === 0) return;
+  const executeBulkImport = async (
+    rowsToImport: SiswaJadwal[],
+    mode: "overwrite" | "skip" = "overwrite",
+  ) => {
+    if (rowsToImport.length === 0) return;
     setIsImporting(true);
     try {
-      const res = await apiService.bulkUpsertJadwal(bulkParsedData);
+      const res = await apiService.bulkUpsertJadwal(rowsToImport);
       if (res.success) {
-        showToast("Import Berhasil", res.message, "success");
+        const toastMsg =
+          mode === "skip"
+            ? `Berhasil mengimpor ${res.added} data siswa baru (${bulkDuplicateRows.length} data duplikat dilewati).`
+            : res.message;
+        showToast("Import Berhasil", toastMsg, "success");
+        setIsBulkDuplicateConfirmOpen(false);
         setIsBulkImportOpen(false);
         setBulkImportFile(null);
         setBulkParsedData([]);
         setBulkParseErrors([]);
+        setShowOnlyBulkDuplicates(false);
         onDataChanged();
       } else {
         showToast("Import Gagal", res.message, "error");
@@ -1224,6 +1288,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setIsImporting(false);
     }
+  };
+
+  const handleConfirmBulkImport = async () => {
+    if (bulkParsedData.length === 0) return;
+    if (bulkDuplicateRows.length > 0) {
+      setIsBulkDuplicateConfirmOpen(true);
+      return;
+    }
+    await executeBulkImport(bulkParsedData, "overwrite");
   };
 
   // Sync Penguji dari Spreadsheet web_penguji
@@ -4534,7 +4607,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="font-bold text-slate-800 block mb-1">
-                    ID Siswa
+                    ID Siswa / NIS
                   </label>
                   <input
                     type="text"
@@ -5035,9 +5108,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <code className="bg-amber-100 px-1 rounded font-bold font-mono">
                     id
                   </code>{" "}
-                  sudah ada di database, data lama akan{" "}
-                  <strong>otomatis ditimpa (overwrite)</strong> dengan data baru
-                  dari file.
+                  (NIS) sudah ada di database, sistem akan menampilkan{" "}
+                  <strong>konfirmasi terlebih dahulu</strong> (pilih timpa data
+                  lama atau lewati yang sama).
                 </p>
               </div>
 
@@ -5071,12 +5144,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         Data Baru
                       </span>
                       <strong className="text-base text-emerald-900">
-                        {bulkParsedData.length - bulkOverlapCount}
+                        {bulkNewRows.length}
                       </strong>
                     </div>
                     <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl">
                       <span className="block text-[10px] text-amber-700 uppercase font-bold">
-                        Menimpa ID Lama
+                        ID / NIS Sama
                       </span>
                       <strong className="text-base text-amber-900">
                         {bulkOverlapCount}
@@ -5084,43 +5157,91 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
                   </div>
 
-                  {/* Sample Preview Table */}
-                  <div className="border border-slate-200 rounded-xl overflow-hidden max-h-48 overflow-y-auto">
-                    <table className="w-full text-left text-[11px]">
-                      <thead className="bg-slate-100 text-slate-700 font-bold sticky top-0">
-                        <tr>
-                          <th className="p-2">ID</th>
-                          <th className="p-2">Nama Siswa</th>
-                          <th className="p-2">Kelas</th>
-                          <th className="p-2">Tgl Ujian</th>
-                          <th className="p-2">Penguji Qur'an</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {bulkParsedData.slice(0, 10).map((row) => (
-                          <tr key={row.id} className="hover:bg-slate-50">
-                            <td className="p-2 font-mono font-bold text-slate-800">
-                              {row.id}
-                            </td>
-                            <td className="p-2 font-semibold text-slate-900">
-                              {row.nama_siswa}
-                            </td>
-                            <td className="p-2">{row.kelas}</td>
-                            <td className="p-2">{row.hari_tanggal}</td>
-                            <td className="p-2 truncate max-w-[140px]">
-                              {row.penguji_alq_arab || "-"}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {bulkParsedData.length > 10 && (
-                    <p className="text-[10px] text-slate-500 italic text-right">
-                      * Menampilkan 10 dari {bulkParsedData.length} calon siswa
-                      yang siap diimpor.
-                    </p>
+                  {bulkOverlapCount > 0 && (
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 bg-amber-50/70 border border-amber-200 rounded-xl">
+                      <span className="text-[11px] text-amber-900 font-semibold">
+                        Ditemukan <strong>{bulkOverlapCount}</strong> ID / NIS
+                        yang sudah terdaftar di database.
+                      </span>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-950 cursor-pointer select-none shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={showOnlyBulkDuplicates}
+                          onChange={(e) =>
+                            setShowOnlyBulkDuplicates(e.target.checked)
+                          }
+                          className="rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                        />
+                        <span>Hanya tampilkan duplikat</span>
+                      </label>
+                    </div>
                   )}
+
+                  {/* Sample Preview Table */}
+                  {(() => {
+                    const previewSource = showOnlyBulkDuplicates
+                      ? bulkDuplicateRows
+                      : bulkParsedData;
+                    const previewRows = previewSource.slice(0, 10);
+                    return (
+                      <>
+                        <div className="border border-slate-200 rounded-xl overflow-hidden max-h-48 overflow-y-auto">
+                          <table className="w-full text-left text-[11px]">
+                            <thead className="bg-slate-100 text-slate-700 font-bold sticky top-0">
+                              <tr>
+                                <th className="p-2">ID / NIS</th>
+                                <th className="p-2">Nama Siswa</th>
+                                <th className="p-2">Kelas</th>
+                                <th className="p-2">Tgl Ujian</th>
+                                <th className="p-2">Penguji Qur'an</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {previewRows.map((row, idx) => {
+                                const isDup = existingIdMap.has(
+                                  String(row.id).trim().toUpperCase(),
+                                );
+                                return (
+                                  <tr
+                                    key={`${row.id}-${idx}`}
+                                    className={
+                                      isDup
+                                        ? "bg-amber-50/80 hover:bg-amber-100/70"
+                                        : "hover:bg-slate-50"
+                                    }
+                                  >
+                                    <td className="p-2 font-mono font-bold text-slate-800 whitespace-nowrap">
+                                      <span>{row.id}</span>
+                                      {isDup && (
+                                        <span className="ml-1.5 px-1.5 py-0.5 text-[9px] font-extrabold bg-amber-200 text-amber-950 rounded">
+                                          Duplikat
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="p-2 font-semibold text-slate-900">
+                                      {row.nama_siswa}
+                                    </td>
+                                    <td className="p-2">{row.kelas}</td>
+                                    <td className="p-2">{row.hari_tanggal}</td>
+                                    <td className="p-2 truncate max-w-[140px]">
+                                      {row.penguji_alq_arab || "-"}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                        {previewSource.length > 10 && (
+                          <p className="text-[10px] text-slate-500 italic text-right">
+                            * Menampilkan 10 dari {previewSource.length} calon
+                            siswa
+                            {showOnlyBulkDuplicates ? " duplikat" : " yang siap diimpor"}.
+                          </p>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -5274,6 +5395,234 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             action();
           }}
         />
+      )}
+
+      {/* MODAL: Konfirmasi Duplikat ID / NIS (Tambah Siswa 1 per 1) */}
+      {duplicateStudentConfirm && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setDuplicateStudentConfirm(null);
+          }}
+        >
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95">
+            <div className="p-5 flex items-start gap-3.5 border-b border-slate-200 bg-amber-50/70">
+              <div className="shrink-0 w-10 h-10 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-base font-extrabold text-slate-900">
+                  ID Siswa / NIS Sudah Terdaftar
+                </h3>
+                <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                  ID / NIS{" "}
+                  <span className="font-mono font-bold text-slate-900 bg-amber-100 px-1.5 py-0.5 rounded">
+                    {duplicateStudentConfirm.incoming.id}
+                  </span>{" "}
+                  sudah ada di database. Apakah Anda ingin menimpa data lama
+                  dengan data baru ini?
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDuplicateStudentConfirm(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-md cursor-pointer"
+                aria-label="Tutup dialog"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-1.5">
+                <span className="inline-block text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+                  Data Lama (Tersimpan)
+                </span>
+                <p className="font-bold text-slate-900 truncate">
+                  {duplicateStudentConfirm.existing.nama_siswa}
+                </p>
+                <p className="text-slate-600">
+                  Kelas: <strong>{duplicateStudentConfirm.existing.kelas}</strong>
+                </p>
+                <p className="text-slate-600">
+                  Tgl Ujian:{" "}
+                  <strong>{duplicateStudentConfirm.existing.hari_tanggal}</strong>
+                </p>
+                <p className="text-slate-600 truncate">
+                  Gelombang:{" "}
+                  <strong>
+                    {duplicateStudentConfirm.existing.gelombang || "-"}
+                  </strong>
+                </p>
+              </div>
+
+              <div className="p-3 rounded-xl border border-amber-300 bg-amber-50/50 space-y-1.5">
+                <span className="inline-block text-[10px] font-extrabold uppercase tracking-wide text-amber-800">
+                  Data Baru (Akan Disimpan)
+                </span>
+                <p className="font-bold text-slate-900 truncate">
+                  {duplicateStudentConfirm.incoming.nama_siswa}
+                </p>
+                <p className="text-slate-600">
+                  Kelas: <strong>{duplicateStudentConfirm.incoming.kelas}</strong>
+                </p>
+                <p className="text-slate-600">
+                  Tgl Ujian:{" "}
+                  <strong>{duplicateStudentConfirm.incoming.hari_tanggal}</strong>
+                </p>
+                <p className="text-slate-600 truncate">
+                  Gelombang:{" "}
+                  <strong>
+                    {duplicateStudentConfirm.incoming.gelombang || "-"}
+                  </strong>
+                </p>
+              </div>
+            </div>
+
+            <div className="px-5 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDuplicateStudentConfirm(null)}
+                className="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-xs rounded-xl cursor-pointer"
+              >
+                Batal / Ubah ID
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmOverwriteStudent}
+                className="px-4 py-2 bg-[#D97706] hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow cursor-pointer"
+              >
+                Timpa Data Lama
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Konfirmasi Duplikat ID / NIS (Bulk Import) */}
+      {isBulkDuplicateConfirmOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !isImporting) {
+              setIsBulkDuplicateConfirmOpen(false);
+            }
+          }}
+        >
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95">
+            <div className="p-5 flex items-start gap-3.5 border-b border-slate-200 bg-amber-50/70">
+              <div className="shrink-0 w-10 h-10 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Ditemukan ID Siswa / NIS yang Sama
+                </h3>
+                <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                  Dari total <strong>{bulkParsedData.length}</strong> data di
+                  file, terdapat <strong>{bulkDuplicateRows.length}</strong> ID
+                  / NIS yang sudah terdaftar di database. Pilih tindakan yang
+                  diinginkan:
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isImporting}
+                onClick={() => setIsBulkDuplicateConfirmOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-md cursor-pointer disabled:opacity-50"
+                aria-label="Tutup dialog"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-2 text-center">
+                <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl">
+                  <span className="block text-[10px] font-bold text-emerald-700 uppercase">
+                    Data Baru
+                  </span>
+                  <strong className="text-base text-emerald-900">
+                    {bulkNewRows.length}
+                  </strong>
+                </div>
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl">
+                  <span className="block text-[10px] font-bold text-amber-800 uppercase">
+                    ID / NIS Duplikat
+                  </span>
+                  <strong className="text-base text-amber-950">
+                    {bulkDuplicateRows.length}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="bg-slate-100 px-3 py-2 text-[11px] font-bold text-slate-700">
+                  Daftar ID / NIS yang Bentrok
+                </div>
+                <div className="max-h-40 overflow-y-auto divide-y divide-slate-100">
+                  {bulkDuplicateRows.slice(0, 8).map((row, idx) => {
+                    const existing = existingIdMap.get(
+                      String(row.id).trim().toUpperCase(),
+                    );
+                    return (
+                      <div
+                        key={`${row.id}-${idx}`}
+                        className="px-3 py-2 flex items-center justify-between gap-3 text-[11px]"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-mono font-bold text-slate-900 mr-2">
+                            {row.id}
+                          </span>
+                          <span className="font-semibold text-slate-800">
+                            {row.nama_siswa}
+                          </span>
+                        </div>
+                        {existing && (
+                          <span className="text-[10px] text-slate-500 truncate max-w-[200px]">
+                            Lama: {existing.nama_siswa}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {bulkDuplicateRows.length > 8 && (
+                  <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-200 text-[10px] text-slate-500 italic">
+                    ...dan {bulkDuplicateRows.length - 8} data duplikat lainnya.
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="px-5 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={isImporting}
+                onClick={() => setIsBulkDuplicateConfirmOpen(false)}
+                className="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-xs rounded-xl cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isImporting || bulkNewRows.length === 0}
+                onClick={() => executeBulkImport(bulkNewRows, "skip")}
+                className="px-4 py-2 bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow cursor-pointer"
+              >
+                Lewati yang Sama ({bulkNewRows.length} Baru)
+              </button>
+              <button
+                type="button"
+                disabled={isImporting}
+                onClick={() => executeBulkImport(bulkParsedData, "overwrite")}
+                className="px-4 py-2 bg-[#D97706] hover:bg-amber-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow cursor-pointer"
+              >
+                Timpa Data Lama ({bulkParsedData.length} Total)
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Admin View Grade Modal */}
