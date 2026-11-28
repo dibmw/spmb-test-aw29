@@ -250,7 +250,8 @@ export const RubrikModal: React.FC<RubrikModalProps> = ({
     nilai_karakter_catatan: '',
     kesulitan_skor: '' as ScoreInput,
     kesulitan_catatan: '',
-    perlu_asesmen_psikologi: false
+    perlu_asesmen_psikologi: false,
+    catatan: ''
   });
 
   const [submitting, setSubmitting] = useState(false);
@@ -320,7 +321,8 @@ export const RubrikModal: React.FC<RubrikModalProps> = ({
           nilai_karakter_catatan: d.nilai_karakter_catatan || '',
           kesulitan_skor: loadScore(d.kesulitan_skor),
           kesulitan_catatan: d.kesulitan_catatan || '',
-          perlu_asesmen_psikologi: Boolean(d.perlu_asesmen_psikologi)
+          perlu_asesmen_psikologi: Boolean(d.perlu_asesmen_psikologi),
+          catatan: existingNilai.catatan_umum || d.catatan || ''
         });
       }
     }
@@ -485,11 +487,10 @@ export const RubrikModal: React.FC<RubrikModalProps> = ({
           nilai_karakter_catatan: interviewState.nilai_karakter_catatan,
           kesulitan_skor: toNum(interviewState.kesulitan_skor),
           kesulitan_catatan: interviewState.kesulitan_catatan,
-          perlu_asesmen_psikologi: interviewState.perlu_asesmen_psikologi
+          perlu_asesmen_psikologi: interviewState.perlu_asesmen_psikologi,
+          catatan: interviewState.catatan
         };
-        catatanUmum = interviewState.perlu_asesmen_psikologi
-          ? 'PERHATIAN: Diperlukan asesmen psikologi lanjutan untuk mendapatkan SK penerimaan.'
-          : '';
+        catatanUmum = interviewState.catatan;
       }
 
       const res = await apiService.submitGrade(
@@ -898,6 +899,19 @@ export const RubrikModal: React.FC<RubrikModalProps> = ({
                   Diperlukan asesmen psikologi lanjutan untuk mendapatkan SK penerimaan
                 </span>
               </label>
+
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                  Catatan Umum (Opsional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={interviewState.catatan}
+                  onChange={(e) => setInterviewState({ ...interviewState, catatan: e.target.value })}
+                  placeholder="Ringkasan hasil wawancara, kondisi keluarga, atau catatan khusus untuk tim seleksi..."
+                  className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:ring-2 focus:ring-[#1E3A8A] focus:outline-none"
+                />
+              </div>
             </div>
           )}
 

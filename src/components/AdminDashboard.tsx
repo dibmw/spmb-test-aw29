@@ -321,6 +321,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [kehadiranWalmurFilter, setKehadiranWalmurFilter] =
     useState<KehadiranFilter>("Semua");
   const [asesmenPsikologiOnly, setAsesmenPsikologiOnly] = useState(false);
+  const [nilaiSearch, setNilaiSearch] = useState("");
+  const [nilaiAsesmenPsikologiOnly, setNilaiAsesmenPsikologiOnly] =
+    useState(false);
   const [rekapDateFrom, setRekapDateFrom] = useState("");
   const [rekapDateTo, setRekapDateTo] = useState("");
   const [rekapSearch, setRekapSearch] = useState("");
@@ -664,6 +667,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
     return ids;
   }, [nilaiList]);
+
+  const filteredNilaiList = useMemo(() => {
+    const q = nilaiSearch.trim().toLowerCase();
+    return nilaiList.filter((n) => {
+      if (
+        nilaiAsesmenPsikologiOnly &&
+        !(n.kategori_ujian === "Interview Walmur" && needsAsesmenPsikologi(n))
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        n.nama_siswa.toLowerCase().includes(q) ||
+        n.id_siswa.toLowerCase().includes(q)
+      );
+    });
+  }, [nilaiList, nilaiSearch, nilaiAsesmenPsikologiOnly]);
 
   const filteredJadwalList = useMemo(() => {
     const query = searchFilter.trim().toLowerCase();
@@ -3057,13 +3077,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* TAB 3: NILAI TABLE (WITH EDIT GRADE) */}
       {activeSubTab === "nilai" && (
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-          <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wider">
-              Rekapitulasi Sheet web_nilai (Hasil Penilaian Ujian)
-            </h3>
-            <span className="text-xs text-slate-500 font-mono">
-              Total Input Nilai: {nilaiList.length}
-            </span>
+          <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wider">
+                Rekapitulasi Sheet web_nilai (Hasil Penilaian Ujian)
+              </h3>
+              <span className="text-[11px] text-slate-500 font-mono">
+                Menampilkan {filteredNilaiList.length} dari {nilaiList.length} nilai
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={nilaiSearch}
+                  onChange={(e) => setNilaiSearch(e.target.value)}
+                  placeholder="Cari nama atau ID siswa..."
+                  className="pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/20 w-56"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setNilaiAsesmenPsikologiOnly((prev) => !prev)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  nilaiAsesmenPsikologiOnly
+                    ? "bg-rose-600 text-white border-rose-600 shadow-sm"
+                    : asesmenPsikologiIds.size > 0
+                      ? "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                }`}
+                title="Tampilkan hanya nilai wawancara yang memerlukan asesmen psikologi lanjutan"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Asesmen Psikologi ({asesmenPsikologiIds.size})</span>
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -3081,7 +3130,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {nilaiList.map((n) => (
+                {filteredNilaiList.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={8}
+                      className="p-6 text-center text-xs text-slate-400 italic"
+                    >
+                      Tidak ada data nilai yang sesuai dengan filter.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredNilaiList.map((n) => (
                   <tr
                     key={n.id || `${n.id_siswa}-${n.kategori_ujian}`}
                     className="hover:bg-slate-50"
@@ -3137,7 +3196,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       )}
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>
