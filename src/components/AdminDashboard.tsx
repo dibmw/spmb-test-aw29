@@ -687,6 +687,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         const timeB = parseStartTimeMinutes(b.waktu_all);
         if (timeA !== timeB) return timeA - timeB;
 
+        const interviewA = parseStartTimeMinutes(a.waktu_interview);
+        const interviewB = parseStartTimeMinutes(b.waktu_interview);
+        if (interviewA !== interviewB) return interviewA - interviewB;
+
         return (a.id || "").localeCompare(b.id || "");
       });
   }, [
