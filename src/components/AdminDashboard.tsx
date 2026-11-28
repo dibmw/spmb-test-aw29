@@ -193,7 +193,7 @@ const isNoteKey = (key: string): boolean =>
   key === "catatan" || key.startsWith("catatan_") || key.endsWith("_catatan");
 
 const getScoreNote = (
-  detail: Record<string, number | string>,
+  detail: Record<string, number | string | boolean>,
   scoreKey: string,
 ): string | undefined => {
   const candidates = [
@@ -208,8 +208,11 @@ const getScoreNote = (
   return undefined;
 };
 
+const needsAsesmenPsikologi = (nilai?: NilaiRecord): boolean =>
+  Boolean(nilai?.detail_skor_json?.perlu_asesmen_psikologi);
+
 const buildGradeDetailRows = (
-  detail?: Record<string, number | string> | null,
+  detail?: Record<string, number | string | boolean> | null,
 ): GradeDetailRow[] => {
   if (!detail) return [];
   const rows: GradeDetailRow[] = [];
@@ -317,6 +320,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     useState<KehadiranFilter>("Semua");
   const [kehadiranWalmurFilter, setKehadiranWalmurFilter] =
     useState<KehadiranFilter>("Semua");
+  const [asesmenPsikologiOnly, setAsesmenPsikologiOnly] = useState(false);
   const [rekapDateFrom, setRekapDateFrom] = useState("");
   const [rekapDateTo, setRekapDateTo] = useState("");
   const [rekapSearch, setRekapSearch] = useState("");
@@ -648,6 +652,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }, [dateFilter, jadwalDateOptions]);
 
+  const asesmenPsikologiIds = useMemo(() => {
+    const ids = new Set<string>();
+    nilaiList.forEach((n) => {
+      if (
+        n.kategori_ujian === "Interview Walmur" &&
+        needsAsesmenPsikologi(n)
+      ) {
+        ids.add(n.id_siswa.toUpperCase());
+      }
+    });
+    return ids;
+  }, [nilaiList]);
+
   const filteredJadwalList = useMemo(() => {
     const query = searchFilter.trim().toLowerCase();
     return jadwalList
@@ -666,6 +683,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           kehadiranWalmurFilter !== "Semua" &&
           resolveKehadiran(siswa, presensiList, "Walmur") !==
             kehadiranWalmurFilter
+        )
+          return false;
+        if (
+          asesmenPsikologiOnly &&
+          !asesmenPsikologiIds.has(siswa.id.toUpperCase())
         )
           return false;
         if (!query) return true;
@@ -699,6 +721,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     dateFilter,
     kehadiranSiswaFilter,
     kehadiranWalmurFilter,
+    asesmenPsikologiOnly,
+    asesmenPsikologiIds,
     searchFilter,
     presensiList,
   ]);
@@ -706,12 +730,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const hasJadwalFilter =
     Boolean(dateFilter) ||
     kehadiranSiswaFilter !== "Semua" ||
-    kehadiranWalmurFilter !== "Semua";
+    kehadiranWalmurFilter !== "Semua" ||
+    asesmenPsikologiOnly;
 
   const resetJadwalFilters = () => {
     setDateFilter("");
     setKehadiranSiswaFilter("Semua");
     setKehadiranWalmurFilter("Semua");
+    setAsesmenPsikologiOnly(false);
   };
 
   const handleSetSessionMode = (date: string, mode: ModeUjian) => {
@@ -1358,6 +1384,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
     }
 
+    if (needsAsesmenPsikologi(nilai)) {
+      lines.push(
+        "",
+        "⚠️ *PERHATIAN:* Diperlukan asesmen psikologi lanjutan untuk mendapatkan SK penerimaan.",
+      );
+    }
+
     lines.push("", "*Catatan Umum:*", String(catatanUmum));
 
     try {
@@ -1438,6 +1471,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         nama_penguji: n.nama_penguji,
         email_penguji: n.email_penguji,
         skor_akhir_rata2: n.skor_akhir_rata2,
+        perlu_asesmen_psikologi: needsAsesmenPsikologi(n) ? "Ya" : "Tidak",
         catatan_umum: n.catatan_umum,
         detail_skor: JSON.stringify(n.detail_skor_json),
       }));
@@ -2647,6 +2681,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <option value="Semua">Status: Semua</option>
                 </select>
 
+                <button
+                  type="button"
+                  onClick={() => setAsesmenPsikologiOnly((prev) => !prev)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    asesmenPsikologiOnly
+                      ? "bg-rose-600 text-white border-rose-600 shadow-sm"
+                      : asesmenPsikologiIds.size > 0
+                        ? "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
+                        : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                  }`}
+                  title="Tampilkan hanya siswa yang memerlukan asesmen psikologi lanjutan untuk SK penerimaan"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>Asesmen Psikologi ({asesmenPsikologiIds.size})</span>
+                </button>
+
                 {hasJadwalFilter && (
                   <button
                     type="button"
@@ -2763,6 +2813,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <span className="block text-[10px] text-slate-500 max-w-[120px] truncate">
                             {rec.nama_penguji}
                           </span>
+                          {needsAsesmenPsikologi(rec) && (
+                            <span
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-300 text-[9px] font-black uppercase tracking-tight"
+                              title="Diperlukan asesmen psikologi lanjutan untuk mendapatkan SK penerimaan"
+                            >
+                              <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                              Asesmen Psikologi
+                            </span>
+                          )}
                         </div>
                       ) : (
                         <span className="text-[10px] text-slate-400 italic">
@@ -3037,7 +3096,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       {n.nama_siswa}
                     </td>
                     <td className="p-3 font-semibold text-slate-700">
-                      {n.kategori_ujian}
+                      <span>{n.kategori_ujian}</span>
+                      {needsAsesmenPsikologi(n) && (
+                        <span
+                          className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-300 text-[9px] font-black uppercase"
+                          title="Diperlukan asesmen psikologi lanjutan untuk mendapatkan SK penerimaan"
+                        >
+                          <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                          Asesmen Psikologi
+                        </span>
+                      )}
                     </td>
                     <td className="p-3">
                       <span className="px-2 py-0.5 bg-emerald-100 text-emerald-900 font-bold font-mono rounded">
@@ -5704,6 +5772,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
 
+              {needsAsesmenPsikologi(viewingGradeRecord) && (
+                <div className="flex items-start gap-2.5 p-3.5 bg-rose-50 border border-rose-300 rounded-xl text-rose-900">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <div className="text-xs leading-relaxed">
+                    <p className="font-black uppercase tracking-wider text-rose-700">
+                      Perhatian Admin (SK Penerimaan)
+                    </p>
+                    <p className="font-semibold">
+                      Diperlukan asesmen psikologi lanjutan untuk mendapatkan SK penerimaan.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               <div>
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
                   Rincian Skor & Catatan
@@ -5743,6 +5825,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 )}
               </div>
+
+              {needsAsesmenPsikologi(viewingGradeRecord) && (
+                <div className="flex items-start gap-2.5 p-3.5 bg-rose-50 border border-rose-300 rounded-xl text-rose-900">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <div className="text-xs leading-relaxed">
+                    <p className="font-black uppercase tracking-wider text-rose-700">
+                      Perhatian Admin (SK Penerimaan)
+                    </p>
+                    <p className="font-semibold">
+                      Diperlukan asesmen psikologi lanjutan untuk mendapatkan SK penerimaan.
+                    </p>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">

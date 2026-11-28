@@ -555,7 +555,7 @@ class ApiService {
   public async submitGrade(
     id_siswa: string,
     kategori_ujian: KategoriUjian,
-    detail_skor_json: Record<string, number | string>,
+    detail_skor_json: Record<string, number | string | boolean>,
     skor_akhir_rata2: number,
     catatan_umum: string,
     nama_penguji: string,

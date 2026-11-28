@@ -65,7 +65,7 @@ export interface NilaiRecord {
   kategori_ujian: KategoriUjian;
   nama_penguji: string;
   email_penguji: string;
-  detail_skor_json: Record<string, number | string>;
+  detail_skor_json: Record<string, number | string | boolean>;
   skor_akhir_rata2: number;
   catatan_umum: string;
 }
@@ -139,6 +139,7 @@ export interface SkorInterviewWalmur {
   nilai_karakter_catatan: string;
   kesulitan_skor: number; // 1 - 10
   kesulitan_catatan: string;
+  perlu_asesmen_psikologi?: boolean;
 }
 
 /**

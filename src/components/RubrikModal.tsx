@@ -249,7 +249,8 @@ export const RubrikModal: React.FC<RubrikModalProps> = ({
     nilai_karakter_skor: '' as ScoreInput,
     nilai_karakter_catatan: '',
     kesulitan_skor: '' as ScoreInput,
-    kesulitan_catatan: ''
+    kesulitan_catatan: '',
+    perlu_asesmen_psikologi: false
   });
 
   const [submitting, setSubmitting] = useState(false);
@@ -318,7 +319,8 @@ export const RubrikModal: React.FC<RubrikModalProps> = ({
           nilai_karakter_skor: loadScore(d.nilai_karakter_skor),
           nilai_karakter_catatan: d.nilai_karakter_catatan || '',
           kesulitan_skor: loadScore(d.kesulitan_skor),
-          kesulitan_catatan: d.kesulitan_catatan || ''
+          kesulitan_catatan: d.kesulitan_catatan || '',
+          perlu_asesmen_psikologi: Boolean(d.perlu_asesmen_psikologi)
         });
       }
     }
@@ -482,9 +484,12 @@ export const RubrikModal: React.FC<RubrikModalProps> = ({
           nilai_karakter_skor: toNum(interviewState.nilai_karakter_skor),
           nilai_karakter_catatan: interviewState.nilai_karakter_catatan,
           kesulitan_skor: toNum(interviewState.kesulitan_skor),
-          kesulitan_catatan: interviewState.kesulitan_catatan
+          kesulitan_catatan: interviewState.kesulitan_catatan,
+          perlu_asesmen_psikologi: interviewState.perlu_asesmen_psikologi
         };
-        catatanUmum = '';
+        catatanUmum = interviewState.perlu_asesmen_psikologi
+          ? 'PERHATIAN: Diperlukan asesmen psikologi lanjutan untuk mendapatkan SK penerimaan.'
+          : '';
       }
 
       const res = await apiService.submitGrade(
@@ -876,6 +881,23 @@ export const RubrikModal: React.FC<RubrikModalProps> = ({
                   ))}
                 </div>
               ))}
+
+              <label className="flex items-start gap-3 p-4 rounded-xl border-2 border-amber-300 bg-amber-50/80 hover:bg-amber-50 cursor-pointer transition-colors">
+                <input
+                  type="checkbox"
+                  checked={interviewState.perlu_asesmen_psikologi}
+                  onChange={(e) =>
+                    setInterviewState({
+                      ...interviewState,
+                      perlu_asesmen_psikologi: e.target.checked
+                    })
+                  }
+                  className="mt-0.5 w-4 h-4 rounded border-amber-400 text-[#D97706] focus:ring-[#D97706] cursor-pointer shrink-0"
+                />
+                <span className="text-xs font-bold text-amber-950 leading-relaxed">
+                  Diperlukan asesmen psikologi lanjutan untuk mendapatkan SK penerimaan
+                </span>
+              </label>
             </div>
           )}
 
