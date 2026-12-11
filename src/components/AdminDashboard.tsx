@@ -33,6 +33,8 @@ import {
   Upload,
   FileDown,
   AlertTriangle,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import {
@@ -115,6 +117,68 @@ const TIME_FIELDS: TimeField[] = [
   "waktu_catung_eng",
   "waktu_interview",
 ];
+
+const BULK_COMPARE_FIELDS: Array<{ key: keyof SiswaJadwal; label: string }> = [
+  { key: "nama_siswa", label: "Nama Siswa" },
+  { key: "kelas", label: "Kelas" },
+  { key: "gender", label: "Gender" },
+  { key: "hari_tanggal", label: "Tanggal Ujian" },
+  { key: "gelombang", label: "Gelombang" },
+  { key: "waktu_all", label: "Waktu Total (All)" },
+  { key: "waktu_alq_arab", label: "Waktu Al-Qur'an & Arab" },
+  { key: "waktu_catung_eng", label: "Waktu Calistung & Eng" },
+  { key: "waktu_interview", label: "Waktu Interview" },
+  { key: "ruangan_siswa", label: "Ruangan Siswa" },
+  { key: "ruangan_walmur", label: "Ruangan Walmur" },
+  { key: "penguji_alq_arab", label: "Penguji Al-Qur'an & Arab" },
+  { key: "penguji_catung_eng", label: "Penguji Calistung & Eng" },
+  { key: "timekeeper_siswa", label: "Timekeeper Siswa" },
+  { key: "interview_walmur", label: "Interviewer Walmur" },
+  { key: "timekeeper_walmur", label: "Timekeeper Walmur" },
+  { key: "status", label: "Status" },
+  { key: "status_kehadiran_siswa", label: "Kehadiran Siswa" },
+  { key: "status_kehadiran_walmur", label: "Kehadiran Walmur" },
+];
+
+function normalizeFieldValue(key: keyof SiswaJadwal, value: unknown): string {
+  const str = String(value ?? "").trim();
+  if (key === "hari_tanggal" && str) {
+    return toISODate(str) || str;
+  }
+  return str;
+}
+
+function getSiswaFieldDiffs(
+  existing: SiswaJadwal | undefined,
+  incoming: SiswaJadwal,
+): Array<{
+  key: keyof SiswaJadwal;
+  label: string;
+  oldVal: string;
+  newVal: string;
+}> {
+  if (!existing) return [];
+  const diffs: Array<{
+    key: keyof SiswaJadwal;
+    label: string;
+    oldVal: string;
+    newVal: string;
+  }> = [];
+
+  for (const { key, label } of BULK_COMPARE_FIELDS) {
+    const oldVal = normalizeFieldValue(key, existing[key]);
+    const newVal = normalizeFieldValue(key, incoming[key]);
+    if (oldVal !== newVal) {
+      diffs.push({
+        key,
+        label,
+        oldVal: oldVal || "-",
+        newVal: newVal || "-",
+      });
+    }
+  }
+  return diffs;
+}
 
 const STUDENT_CLASS_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "SD 1", label: "SD - Kelas 1" },
@@ -372,6 +436,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [showOnlyBulkDuplicates, setShowOnlyBulkDuplicates] = useState(false);
   const [isBulkDuplicateConfirmOpen, setIsBulkDuplicateConfirmOpen] =
     useState(false);
+  const [expandedConflictKeys, setExpandedConflictKeys] = useState<
+    Record<string, boolean>
+  >({});
   const [isImporting, setIsImporting] = useState(false);
 
   const existingIdMap = useMemo(() => {
@@ -1267,6 +1334,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setBulkParseErrors([]);
     setShowOnlyBulkDuplicates(false);
     setIsBulkDuplicateConfirmOpen(false);
+    setExpandedConflictKeys({});
     setIsBulkImportOpen(true);
   };
 
@@ -1347,6 +1415,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const handleConfirmBulkImport = async () => {
     if (bulkParsedData.length === 0) return;
     if (bulkDuplicateRows.length > 0) {
+      setExpandedConflictKeys({});
       setIsBulkDuplicateConfirmOpen(true);
       return;
     }
@@ -5410,15 +5479,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     const previewRows = previewSource.slice(0, 10);
                     return (
                       <>
-                        <div className="border border-slate-200 rounded-xl overflow-hidden max-h-48 overflow-y-auto">
-                          <table className="w-full text-left text-[11px]">
-                            <thead className="bg-slate-100 text-slate-700 font-bold sticky top-0">
+                        <div className="border border-slate-200 rounded-xl overflow-x-auto overflow-y-auto max-h-48">
+                          <table className="w-full text-left text-[11px] min-w-max">
+                            <thead className="bg-slate-100 text-slate-700 font-bold sticky top-0 z-10">
                               <tr>
-                                <th className="p-2">ID / NIS</th>
-                                <th className="p-2">Nama Siswa</th>
-                                <th className="p-2">Kelas</th>
-                                <th className="p-2">Tgl Ujian</th>
-                                <th className="p-2">Penguji Qur'an</th>
+                                <th className="p-2 whitespace-nowrap">ID / NIS</th>
+                                <th className="p-2 whitespace-nowrap">Nama Siswa</th>
+                                <th className="p-2 whitespace-nowrap">Waktu Total (All)</th>
+                                <th className="p-2 whitespace-nowrap">Waktu Al-Qur'an &amp; Arab</th>
+                                <th className="p-2 whitespace-nowrap">Waktu Calistung &amp; Eng</th>
+                                <th className="p-2 whitespace-nowrap">Waktu Interview</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
@@ -5443,13 +5513,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                         </span>
                                       )}
                                     </td>
-                                    <td className="p-2 font-semibold text-slate-900">
+                                    <td className="p-2 font-semibold text-slate-900 whitespace-nowrap">
                                       {row.nama_siswa}
                                     </td>
-                                    <td className="p-2">{row.kelas}</td>
-                                    <td className="p-2">{row.hari_tanggal}</td>
-                                    <td className="p-2 truncate max-w-[140px]">
-                                      {row.penguji_alq_arab || "-"}
+                                    <td className="p-2 font-mono font-bold text-[#1E3A8A] whitespace-nowrap">
+                                      {row.waktu_all || "-"}
+                                    </td>
+                                    <td className="p-2 font-mono text-slate-700 whitespace-nowrap">
+                                      {row.waktu_alq_arab || "-"}
+                                    </td>
+                                    <td className="p-2 font-mono text-slate-700 whitespace-nowrap">
+                                      {row.waktu_catung_eng || "-"}
+                                    </td>
+                                    <td className="p-2 font-mono text-slate-700 whitespace-nowrap">
+                                      {row.waktu_interview || "-"}
                                     </td>
                                   </tr>
                                 );
@@ -5782,41 +5859,99 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div className="border border-slate-200 rounded-xl overflow-hidden">
-                <div className="bg-slate-100 px-3 py-2 text-[11px] font-bold text-slate-700">
-                  Daftar ID / NIS yang Bentrok
+                <div className="bg-slate-100 px-3 py-2 text-[11px] font-bold text-slate-700 flex items-center justify-between">
+                  <span>Daftar ID / NIS yang Bentrok</span>
+                  <span className="text-[10px] font-medium text-slate-500">
+                    Klik baris untuk melihat detail perbedaan
+                  </span>
                 </div>
-                <div className="max-h-40 overflow-y-auto divide-y divide-slate-100">
-                  {bulkDuplicateRows.slice(0, 8).map((row, idx) => {
+                <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
+                  {bulkDuplicateRows.map((row, idx) => {
+                    const rowKey = `${String(row.id).trim().toUpperCase()}-${idx}`;
                     const existing = existingIdMap.get(
                       String(row.id).trim().toUpperCase(),
                     );
+                    const diffs = getSiswaFieldDiffs(existing, row);
+                    const isExpanded = !!expandedConflictKeys[rowKey];
+
                     return (
-                      <div
-                        key={`${row.id}-${idx}`}
-                        className="px-3 py-2 flex items-center justify-between gap-3 text-[11px]"
-                      >
-                        <div className="min-w-0">
-                          <span className="font-mono font-bold text-slate-900 mr-2">
-                            {row.id}
+                      <div key={rowKey} className="bg-white">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedConflictKeys((prev) => ({
+                              ...prev,
+                              [rowKey]: !prev[rowKey],
+                            }))
+                          }
+                          className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left text-[11px] hover:bg-slate-50 cursor-pointer transition-colors"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            {isExpanded ? (
+                              <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                            ) : (
+                              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                            )}
+                            <span className="font-mono font-bold text-slate-900 shrink-0">
+                              {row.id}
+                            </span>
+                            <span className="font-semibold text-slate-800 truncate">
+                              {row.nama_siswa}
+                            </span>
+                          </div>
+                          <span
+                            className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              diffs.length > 0
+                                ? "bg-amber-100 text-amber-900 border border-amber-200"
+                                : "bg-slate-100 text-slate-600 border border-slate-200"
+                            }`}
+                          >
+                            {diffs.length > 0
+                              ? `${diffs.length} field berbeda`
+                              : "Tidak ada perbedaan"}
                           </span>
-                          <span className="font-semibold text-slate-800">
-                            {row.nama_siswa}
-                          </span>
-                        </div>
-                        {existing && (
-                          <span className="text-[10px] text-slate-500 truncate max-w-[200px]">
-                            Lama: {existing.nama_siswa}
-                          </span>
+                        </button>
+
+                        {isExpanded && (
+                          <div className="px-3 pb-3 pt-1 bg-slate-50/70 border-t border-slate-100">
+                            {diffs.length === 0 ? (
+                              <p className="text-[11px] text-slate-600 italic py-1.5 px-2 bg-white rounded-lg border border-slate-200">
+                                Tidak ada perbedaan antara data baru dan data lama.
+                              </p>
+                            ) : (
+                              <div className="border border-slate-200 rounded-lg overflow-x-auto bg-white">
+                                <table className="w-full text-left text-[10px]">
+                                  <thead className="bg-slate-100 text-slate-600 font-bold">
+                                    <tr>
+                                      <th className="px-2.5 py-1.5">Field</th>
+                                      <th className="px-2.5 py-1.5">Data Lama</th>
+                                      <th className="px-2.5 py-1.5">Data Baru</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100">
+                                    {diffs.map((diff) => (
+                                      <tr key={diff.key}>
+                                        <td className="px-2.5 py-1.5 font-semibold text-slate-800 whitespace-nowrap">
+                                          {diff.label}
+                                        </td>
+                                        <td className="px-2.5 py-1.5 text-rose-700 bg-rose-50/40 break-words max-w-[160px]">
+                                          {diff.oldVal}
+                                        </td>
+                                        <td className="px-2.5 py-1.5 text-emerald-700 bg-emerald-50/40 font-medium break-words max-w-[160px]">
+                                          {diff.newVal}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
                     );
                   })}
                 </div>
-                {bulkDuplicateRows.length > 8 && (
-                  <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-200 text-[10px] text-slate-500 italic">
-                    ...dan {bulkDuplicateRows.length - 8} data duplikat lainnya.
-                  </div>
-                )}
               </div>
             </div>
 

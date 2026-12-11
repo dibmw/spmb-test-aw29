@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { SiswaJadwal, toISODate } from '../types/spmb';
+import { SiswaJadwal, summarizeWaktuAll, toISODate } from '../types/spmb';
 
 export const JADWAL_CSV_HEADERS = [
   'id',
@@ -7,7 +7,6 @@ export const JADWAL_CSV_HEADERS = [
   'kelas',
   'gender',
   'ruangan_siswa',
-  'waktu_all',
   'waktu_alq_arab',
   'waktu_catung_eng',
   'ruangan_walmur',
@@ -31,7 +30,6 @@ export const JADWAL_SAMPLE_ROWS = [
     kelas: 'SD 1',
     gender: 'L',
     ruangan_siswa: 'Lantai 1 - R. 101',
-    waktu_all: '08:00 - 09:30',
     waktu_alq_arab: '08:00 - 08:30',
     waktu_catung_eng: '08:30 - 09:00',
     ruangan_walmur: 'Lantai 2 - R. Audiovisual',
@@ -53,7 +51,6 @@ export const JADWAL_SAMPLE_ROWS = [
     kelas: '7 AE',
     gender: 'P',
     ruangan_siswa: 'https://us06web.zoom.us/j/87890900887',
-    waktu_all: '09:30 - 11:00',
     waktu_alq_arab: '09:30 - 10:00',
     waktu_catung_eng: '10:00 - 10:30',
     ruangan_walmur: 'https://us06web.zoom.us/j/87890900887',
@@ -157,22 +154,28 @@ export async function parseJadwalFile(file: File): Promise<ParseJadwalResult> {
       : normalizedRow['tanggal'];
     const cleanDate = toISODate(rawDateVal) || String(rawDateVal || '').trim();
 
+    const waktuAlqArab = String(normalizedRow['waktu_alq_arab'] || '').trim();
+    const waktuCatungEng = String(normalizedRow['waktu_catung_eng'] || '').trim();
+    const waktuInterview = String(normalizedRow['waktu_interview'] || '').trim();
+    const computedWaktuAll = summarizeWaktuAll(waktuAlqArab, waktuCatungEng, waktuInterview);
+    const fallbackWaktuAll = String(normalizedRow['waktu_all'] || normalizedRow['waktu'] || '').trim();
+
     const siswa: SiswaJadwal = {
       id: String(rawId).trim(),
       nama_siswa: String(rawNama).trim().toUpperCase(),
       kelas: String(normalizedRow['kelas'] || 'SD 1').trim(),
       gender: isFemale ? 'P' : 'L',
       ruangan_siswa: String(normalizedRow['ruangan_siswa'] || normalizedRow['ruangan'] || 'R. 101').trim(),
-      waktu_all: String(normalizedRow['waktu_all'] || normalizedRow['waktu'] || '').trim(),
-      waktu_alq_arab: String(normalizedRow['waktu_alq_arab'] || '').trim(),
-      waktu_catung_eng: String(normalizedRow['waktu_catung_eng'] || '').trim(),
+      waktu_all: computedWaktuAll || fallbackWaktuAll,
+      waktu_alq_arab: waktuAlqArab,
+      waktu_catung_eng: waktuCatungEng,
       ruangan_walmur: String(normalizedRow['ruangan_walmur'] || 'R. Audiovisual').trim(),
       penguji_alq_arab: String(normalizedRow['penguji_alq_arab'] || '').trim(),
       penguji_catung_eng: String(normalizedRow['penguji_catung_eng'] || '').trim(),
       timekeeper_siswa: String(normalizedRow['timekeeper_siswa'] || '').trim(),
       interview_walmur: String(normalizedRow['interview_walmur'] || '').trim(),
       timekeeper_walmur: String(normalizedRow['timekeeper_walmur'] || '').trim(),
-      waktu_interview: String(normalizedRow['waktu_interview'] || '').trim(),
+      waktu_interview: waktuInterview,
       hari_tanggal: cleanDate,
       status,
       status_kehadiran_siswa: normalizedRow['status_kehadiran_siswa'] === 'Hadir' ? 'Hadir' :
