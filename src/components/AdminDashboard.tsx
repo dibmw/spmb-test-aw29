@@ -394,6 +394,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [rekapPeranFilter, setRekapPeranFilter] = useState<
     "Semua" | "Penguji" | "Timekeeper"
   >("Semua");
+  const [copiedStudentId, setCopiedStudentId] = useState<string | null>(null);
 
   const [confirmDialog, setConfirmDialog] = useState<{
     title: string;
@@ -1853,6 +1854,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       );
   };
 
+  const handleCopyStudentName = async (siswa: SiswaJadwal) => {
+    const nama = siswa.nama_siswa.trim();
+    if (!nama) return;
+    try {
+      await navigator.clipboard.writeText(nama);
+      setCopiedStudentId(siswa.id);
+      showToast(
+        "Nama Disalin!",
+        `"${nama}" berhasil disalin ke clipboard.`,
+        "success",
+      );
+      window.setTimeout(() => {
+        setCopiedStudentId((prev) => (prev === siswa.id ? null : prev));
+      }, 1500);
+    } catch {
+      showToast(
+        "Gagal Menyalin",
+        "Browser menolak akses clipboard.",
+        "error",
+      );
+    }
+  };
+
   const handleCopyAllPenguji = () => {
     const all = broadcastPengujiGroups
       .map((g) => buildPesanPenguji(g.penguji, g.items))
@@ -3026,7 +3050,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           {s.id}
                         </td>
                         <td className="p-3 font-bold text-slate-900 bg-white group-hover:bg-slate-50 w-[180px] min-w-[180px] lg:sticky lg:left-[152px] lg:z-20">
-                          {s.nama_siswa}
+                          <button
+                            type="button"
+                            onClick={() => handleCopyStudentName(s)}
+                            title="Klik untuk menyalin nama siswa"
+                            className="group/name inline-flex items-center gap-1.5 text-left font-bold text-slate-900 hover:text-[#1E3A8A] transition-colors cursor-pointer"
+                          >
+                            <span>{s.nama_siswa}</span>
+                            {copiedStudentId === s.id ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover/name:opacity-100 transition-opacity shrink-0" />
+                            )}
+                          </button>
                         </td>
                         <td className="p-3 text-slate-700 bg-white group-hover:bg-slate-50 w-[88px] min-w-[88px] lg:sticky lg:left-[332px] lg:z-20">
                           {s.gender === "L" ? "Laki-laki" : "Perempuan"}
