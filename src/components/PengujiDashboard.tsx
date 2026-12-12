@@ -311,12 +311,13 @@ export const PengujiDashboard: React.FC<PengujiDashboardProps> = ({
       ) : (
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1050px] text-left text-xs">
+            <table className="w-full min-w-[1120px] text-left text-xs">
               <thead className="bg-[#1E3A8A] text-white">
                 <tr>
                   <th className="px-3 py-3 text-center font-semibold w-12">No</th>
                   <th className="px-3 py-3 font-semibold">Siswa</th>
                   <th className="px-3 py-3 font-semibold">Unit/Kelas</th>
+                  <th className="px-3 py-3 font-semibold">Tanggal</th>
                   <th className="px-3 py-3 font-semibold">Kategori</th>
                   <th className="px-3 py-3 font-semibold">Jadwal</th>
                   <th className="px-3 py-3 font-semibold">Kehadiran</th>
@@ -325,144 +326,186 @@ export const PengujiDashboard: React.FC<PengujiDashboardProps> = ({
                   <th className="px-3 py-3 font-semibold">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredRows.map((row, index) => (
-                  <tr key={row.siswa.id} className="hover:bg-slate-50/80 transition-colors align-top">
-                    <td className="px-3 py-3 text-center font-mono text-slate-500">{index + 1}</td>
-                    <td className="px-3 py-3">
-                      <div className="font-bold text-slate-900">{row.siswa.nama_siswa}</div>
-                      <div className="text-[10px] font-mono text-slate-500 mt-0.5">{row.siswa.id}</div>
-                    </td>
-                    <td className="px-3 py-3">
-                      <div className="flex flex-col items-start gap-1">
-                        <span className="px-1.5 py-0.5 bg-blue-50 text-[#1E3A8A] text-[10px] font-black rounded">
-                          {gradeOf(row.siswa)}
-                        </span>
-                        <span className="font-semibold text-slate-700">{formatKelas(row.siswa.kelas)}</span>
-                      </div>
-                    </td>
-                    <td className="px-3 py-3">
-                      <div className="space-y-1.5">
-                        {row.categories.map((category) => (
-                          <div key={category.kategori} className="min-h-[30px] flex items-center font-semibold text-slate-700">
-                            {category.isInterview ? 'Wawancara Orang Tua' : category.kategori}
+              <tbody>
+                {filteredRows.map((row, index) => {
+                  const categories = row.categories;
+                  const rowSpan = Math.max(categories.length, 1);
+                  const rowBg = index % 2 === 1 ? 'bg-slate-50/50' : 'bg-white';
+
+                  if (categories.length === 0) {
+                    return (
+                      <tr
+                        key={row.siswa.id}
+                        className={`${rowBg} hover:bg-slate-50/90 transition-colors align-top ${index > 0 ? 'border-t border-slate-200' : ''}`}
+                      >
+                        <td className="px-3 py-3 text-center font-mono text-slate-500">{index + 1}</td>
+                        <td className="px-3 py-3">
+                          <div className="font-bold text-slate-900">{row.siswa.nama_siswa}</div>
+                          <div className="text-[10px] font-mono text-slate-500 mt-0.5">{row.siswa.id}</div>
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="flex flex-col items-start gap-1">
+                            <span className="px-1.5 py-0.5 bg-blue-50 text-[#1E3A8A] text-[10px] font-black rounded">
+                              {gradeOf(row.siswa)}
+                            </span>
+                            <span className="font-semibold text-slate-700">{formatKelas(row.siswa.kelas)}</span>
                           </div>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="px-3 py-3">
-                      <div className="space-y-1.5">
-                        <div className="text-[10px] text-slate-500 font-medium mb-1">
+                        </td>
+                        <td className="px-3 py-3 text-[11px] text-slate-600 font-medium whitespace-nowrap">
                           {formatTanggalUjian(row.siswa.hari_tanggal)}
-                        </div>
-                        {row.categories.map((category) => (
-                          <div key={category.kategori} className="min-h-[30px] flex items-center">
-                            <span className="font-mono text-[11px] font-bold text-[#1E3A8A]">{category.categoryTime || '-'}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="px-3 py-3">
-                      <div className="space-y-1.5">
-                        {row.hasStudentAttendance && (
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold ${
-                            row.attendanceSiswa === 'Hadir'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}>
-                            Siswa: {row.attendanceSiswa}
-                          </span>
-                        )}
-                        {row.hasWalmurAttendance && (
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold ${
-                            row.attendanceWalmur === 'Hadir'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}>
-                            Wali: {row.attendanceWalmur}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-3 py-3">
-                      {row.isOnline ? (
-                        row.meetingLinks.length > 0 ? (
-                          <div className="space-y-1.5">
-                            {row.meetingLinks.map((link) => (
-                              <a
-                                key={link.url}
-                                href={link.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-lg transition-all"
-                              >
-                                <Video className="w-3 h-3" />
-                                {link.label}
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-[10px] font-semibold text-amber-700">Link belum tersedia</span>
-                        )
-                      ) : (
-                        <div className="space-y-1">
-                          {row.rooms.map((room) => (
-                            <span key={room} className="flex items-center gap-1 text-[11px] text-slate-600">
-                              <MapPin className="w-3 h-3 text-[#D97706] shrink-0" />
-                              {room}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-3 py-3">
-                      <div className="space-y-1.5">
-                        {row.categories.map((category) => (
-                          <div key={category.kategori} className="min-h-[30px] flex items-center">
-                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
-                              category.gradeRecord
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}>
-                              {category.gradeRecord ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
-                              {category.gradeRecord ? 'Sudah Dinilai' : 'Belum Dinilai'}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="px-3 py-3">
-                      <div className="space-y-1.5">
-                        {row.categories.map((category) => (
-                          <div key={category.kategori} className="min-h-[30px] flex items-center">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenGrading(row.siswa, category.kategori)}
-                              className={`px-3 py-1 rounded-lg text-[10px] font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                        </td>
+                        <td className="px-3 py-3 text-slate-400">-</td>
+                        <td className="px-3 py-3 text-slate-400">-</td>
+                        <td className="px-3 py-3 text-slate-400">-</td>
+                        <td className="px-3 py-3 text-slate-400">-</td>
+                        <td className="px-3 py-3 text-slate-400">-</td>
+                        <td className="px-3 py-3 text-slate-400">-</td>
+                      </tr>
+                    );
+                  }
+
+                  return (
+                    <React.Fragment key={row.siswa.id}>
+                      {categories.map((category, catIndex) => {
+                        const isFirst = catIndex === 0;
+                        const rowBorder = isFirst
+                          ? index > 0
+                            ? 'border-t border-slate-200'
+                            : ''
+                          : 'border-t border-slate-100';
+
+                        return (
+                          <tr
+                            key={`${row.siswa.id}-${category.kategori}`}
+                            className={`${rowBg} hover:bg-blue-50/30 transition-colors ${rowBorder}`}
+                          >
+                            {isFirst && (
+                              <>
+                                <td rowSpan={rowSpan} className="px-3 py-3 text-center font-mono text-slate-500 align-top">
+                                  {index + 1}
+                                </td>
+                                <td rowSpan={rowSpan} className="px-3 py-3 align-top">
+                                  <div className="font-bold text-slate-900">{row.siswa.nama_siswa}</div>
+                                  <div className="text-[10px] font-mono text-slate-500 mt-0.5">{row.siswa.id}</div>
+                                </td>
+                                <td rowSpan={rowSpan} className="px-3 py-3 align-top">
+                                  <div className="flex flex-col items-start gap-1">
+                                    <span className="px-1.5 py-0.5 bg-blue-50 text-[#1E3A8A] text-[10px] font-black rounded">
+                                      {gradeOf(row.siswa)}
+                                    </span>
+                                    <span className="font-semibold text-slate-700">{formatKelas(row.siswa.kelas)}</span>
+                                  </div>
+                                </td>
+                                <td rowSpan={rowSpan} className="px-3 py-3 align-top text-[11px] text-slate-600 font-medium whitespace-nowrap">
+                                  {formatTanggalUjian(row.siswa.hari_tanggal)}
+                                </td>
+                              </>
+                            )}
+                            <td className="px-3 py-2.5 align-middle font-semibold text-slate-700 whitespace-nowrap">
+                              {category.isInterview ? 'Wawancara Orang Tua' : category.kategori}
+                            </td>
+                            <td className="px-3 py-2.5 align-middle whitespace-nowrap">
+                              <span className="font-mono text-[11px] font-bold text-[#1E3A8A]">
+                                {category.categoryTime || '-'}
+                              </span>
+                            </td>
+                            {isFirst && (
+                              <>
+                                <td rowSpan={rowSpan} className="px-3 py-3 align-top">
+                                  <div className="flex flex-col items-start gap-1.5">
+                                    {row.hasStudentAttendance && (
+                                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${
+                                        row.attendanceSiswa === 'Hadir'
+                                          ? 'bg-emerald-100 text-emerald-800'
+                                          : 'bg-amber-100 text-amber-800'
+                                      }`}>
+                                        Siswa: {row.attendanceSiswa}
+                                      </span>
+                                    )}
+                                    {row.hasWalmurAttendance && (
+                                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${
+                                        row.attendanceWalmur === 'Hadir'
+                                          ? 'bg-emerald-100 text-emerald-800'
+                                          : 'bg-amber-100 text-amber-800'
+                                      }`}>
+                                        Wali: {row.attendanceWalmur}
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td rowSpan={rowSpan} className="px-3 py-3 align-top">
+                                  {row.isOnline ? (
+                                    row.meetingLinks.length > 0 ? (
+                                      <div className="flex flex-col items-start gap-1.5">
+                                        {row.meetingLinks.map((link) => (
+                                          <a
+                                            key={link.url}
+                                            href={link.url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-lg transition-all whitespace-nowrap"
+                                          >
+                                            <Video className="w-3 h-3" />
+                                            {link.label}
+                                            <ExternalLink className="w-3 h-3" />
+                                          </a>
+                                        ))}
+                                      </div>
+                                    ) : (
+                                      <span className="text-[10px] font-semibold text-amber-700">Link belum tersedia</span>
+                                    )
+                                  ) : (
+                                    <div className="space-y-1">
+                                      {row.rooms.map((room) => (
+                                        <span key={room} className="flex items-center gap-1 text-[11px] text-slate-600">
+                                          <MapPin className="w-3 h-3 text-[#D97706] shrink-0" />
+                                          {room}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </td>
+                              </>
+                            )}
+                            <td className="px-3 py-2.5 align-middle whitespace-nowrap">
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
                                 category.gradeRecord
-                                  ? 'bg-white border border-slate-300 hover:bg-slate-100 text-slate-700'
-                                  : 'bg-[#1E3A8A] hover:bg-blue-900 text-white shadow-sm'
-                              }`}
-                            >
-                              {category.gradeRecord ? (
-                                <>
-                                  <Edit3 className="w-3 h-3 text-blue-600" />
-                                  Edit Nilai
-                                </>
-                              ) : (
-                                <>
-                                  <PlusCircle className="w-3 h-3 text-[#D97706]" />
-                                  Input Nilai
-                                </>
-                              )}
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}>
+                                {category.gradeRecord ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                                {category.gradeRecord ? 'Sudah Dinilai' : 'Belum Dinilai'}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 align-middle whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenGrading(row.siswa, category.kategori)}
+                                className={`px-3 py-1 rounded-lg text-[10px] font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                                  category.gradeRecord
+                                    ? 'bg-white border border-slate-300 hover:bg-slate-100 text-slate-700'
+                                    : 'bg-[#1E3A8A] hover:bg-blue-900 text-white shadow-sm'
+                                }`}
+                              >
+                                {category.gradeRecord ? (
+                                  <>
+                                    <Edit3 className="w-3 h-3 text-blue-600" />
+                                    Edit Nilai
+                                  </>
+                                ) : (
+                                  <>
+                                    <PlusCircle className="w-3 h-3 text-[#D97706]" />
+                                    Input Nilai
+                                  </>
+                                )}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </React.Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
