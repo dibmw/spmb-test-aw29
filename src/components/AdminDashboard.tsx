@@ -1591,21 +1591,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   };
 
+  // Sanitasi nilai sel sebelum diekspor ke Excel untuk mencegah Formula/CSV Injection
+  const sanitizeExcelCell = (val: unknown): unknown => {
+    if (typeof val !== "string") return val;
+    return /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
+  };
+
+  const sanitizeExcelRow = <T extends Record<string, any>>(row: T): T => {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(row)) {
+      out[k] = sanitizeExcelCell(v);
+    }
+    return out as T;
+  };
+
   // Export to Excel Workbook
   const handleExportWorkbook = () => {
     try {
       const wb = XLSX.utils.book_new();
 
       // Sheet 1: Jadwal Siswa
-      const wsJadwal = XLSX.utils.json_to_sheet(jadwalList);
+      const wsJadwal = XLSX.utils.json_to_sheet(jadwalList.map(sanitizeExcelRow));
       XLSX.utils.book_append_sheet(wb, wsJadwal, "web_jadwal");
 
       // Sheet 2: Presensi
-      const wsPresensi = XLSX.utils.json_to_sheet(presensiList);
+      const wsPresensi = XLSX.utils.json_to_sheet(presensiList.map(sanitizeExcelRow));
       XLSX.utils.book_append_sheet(wb, wsPresensi, "web_presensi");
 
       // Sheet 3: Rekap Nilai
-      const flatNilai = nilaiList.map((n) => ({
+      const flatNilai = nilaiList.map((n) => sanitizeExcelRow({
         timestamp: n.timestamp,
         id_siswa: n.id_siswa,
         nama_siswa: n.nama_siswa,
@@ -1624,7 +1638,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const tidakHadir = jadwalList
         .filter((s) => s.status === "Aktif")
         .filter((s) => !hasPresensi(presensiList, s.id, "Siswa"))
-        .map((s) => ({ id: s.id, nama: s.nama_siswa, kelas: s.kelas }))
+        .map((s) => sanitizeExcelRow({ id: s.id, nama: s.nama_siswa, kelas: s.kelas }))
         .sort((a, b) => a.nama.localeCompare(b.nama));
       const wsTidakHadir = XLSX.utils.json_to_sheet(tidakHadir, {
         header: ["id", "nama", "kelas"],
@@ -1690,10 +1704,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ];
 
       const ws = XLSX.utils.aoa_to_sheet([
-        headerDate,
-        headerSub,
-        ...body,
-        footer,
+        headerDate.map(sanitizeExcelCell),
+        headerSub.map(sanitizeExcelCell),
+        ...body.map((row) => row.map(sanitizeExcelCell)),
+        footer.map(sanitizeExcelCell),
       ]);
       ws["!merges"] = [
         { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } },

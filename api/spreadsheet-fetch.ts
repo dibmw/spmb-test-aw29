@@ -1,17 +1,23 @@
-const PRIVATE_HOST_PATTERNS = [
-  /^localhost$/i,
-  /^127\./,
-  /^10\./,
-  /^192\.168\./,
-  /^172\.(1[6-9]|2\d|3[0-1])\./,
-  /^169\.254\./,
-  /^0\.0\.0\.0$/,
-  /^\[?::1\]?$/,
-  /\.local$/i,
-  /\.internal$/i,
+const MAX_SPREADSHEET_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_REDIRECTS = 5;
+
+const ALLOWED_GOOGLE_HOSTS = new Set([
+  "docs.google.com",
+  "drive.google.com",
+  "sheets.googleapis.com",
+  "drive.usercontent.google.com",
+]);
+
+const ALLOWED_CONTENT_TYPES = [
+  "text/csv",
+  "text/plain",
+  "application/csv",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/octet-stream",
 ];
 
-function isPublicHttpsUrl(rawUrl: string): { valid: boolean; parsed?: URL; reason?: string } {
+function isAllowedGoogleSpreadsheetUrl(rawUrl: string): { valid: boolean; parsed?: URL; reason?: string } {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -23,12 +29,24 @@ function isPublicHttpsUrl(rawUrl: string): { valid: boolean; parsed?: URL; reaso
     return { valid: false, reason: "URL harus menggunakan protokol https://." };
   }
 
-  const host = parsed.hostname;
-  if (!host || PRIVATE_HOST_PATTERNS.some((re) => re.test(host))) {
-    return { valid: false, reason: "Host URL tidak diizinkan." };
+  const host = parsed.hostname.toLowerCase();
+  const isGoogleUserContent = /^[a-z0-9-]+\.googleusercontent\.com$/.test(host);
+  if (!host || (!ALLOWED_GOOGLE_HOSTS.has(host) && !isGoogleUserContent)) {
+    return {
+      valid: false,
+      reason: "Domain tidak diizinkan. Hanya tautan Google Sheets / Google Drive resmi yang diperbolehkan.",
+    };
   }
 
   return { valid: true, parsed };
+}
+
+function sanitizeOutputContentType(rawContentType: string): string {
+  const mime = rawContentType.split(";")[0].trim().toLowerCase();
+  if (ALLOWED_CONTENT_TYPES.includes(mime)) {
+    return rawContentType;
+  }
+  return "application/octet-stream";
 }
 
 export default async function spreadsheetFetch(req: any, res: any) {
@@ -44,10 +62,10 @@ export default async function spreadsheetFetch(req: any, res: any) {
     return;
   }
 
-  const trimmedUrl = url.trim();
-  const check = isPublicHttpsUrl(trimmedUrl);
-  if (!check.valid) {
-    res.status(400).json({ error: check.reason || "URL tidak valid." });
+  let currentUrl = url.trim();
+  const initialCheck = isAllowedGoogleSpreadsheetUrl(currentUrl);
+  if (!initialCheck.valid) {
+    res.status(400).json({ error: initialCheck.reason || "URL tidak valid." });
     return;
   }
 
@@ -55,15 +73,47 @@ export default async function spreadsheetFetch(req: any, res: any) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 25000);
 
-    const response = await fetch(trimmedUrl, {
-      method: "GET",
-      redirect: "follow",
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "SPMB-Spreadsheet-Importer/1.0",
-      },
-    });
+    let response: Response | null = null;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      response = await fetch(currentUrl, {
+        method: "GET",
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "SPMB-Spreadsheet-Importer/1.0",
+        },
+      });
+
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+        if (!location) {
+          clearTimeout(timeoutId);
+          res.status(502).json({ error: "Redirect tanpa header Location." });
+          return;
+        }
+        const resolved = new URL(location, currentUrl).toString();
+        const redirectCheck = isAllowedGoogleSpreadsheetUrl(resolved);
+        if (!redirectCheck.valid) {
+          clearTimeout(timeoutId);
+          res.status(403).json({ error: "Redirect ke domain tidak diizinkan diblokir." });
+          return;
+        }
+        currentUrl = resolved;
+        continue;
+      }
+      break;
+    }
     clearTimeout(timeoutId);
+
+    if (!response) {
+      res.status(502).json({ error: "Gagal menghubungi server spreadsheet." });
+      return;
+    }
+
+    if (response.status >= 300 && response.status < 400) {
+      res.status(502).json({ error: "Terlalu banyak redirect saat mengambil spreadsheet." });
+      return;
+    }
 
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
@@ -80,9 +130,6 @@ export default async function spreadsheetFetch(req: any, res: any) {
     }
 
     const contentType = (response.headers.get("content-type") || "").toLowerCase();
-    const arrayBuffer = await response.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
     if (contentType.includes("text/html")) {
       res.status(403).json({
         error:
@@ -91,7 +138,20 @@ export default async function spreadsheetFetch(req: any, res: any) {
       return;
     }
 
-    res.setHeader("Content-Type", contentType || "text/csv; charset=utf-8");
+    const contentLengthHeader = Number(response.headers.get("content-length") || 0);
+    if (contentLengthHeader > MAX_SPREADSHEET_BYTES) {
+      res.status(413).json({ error: "Ukuran file spreadsheet melebihi batas maksimal 10 MB." });
+      return;
+    }
+
+    const arrayBuffer = await response.arrayBuffer();
+    if (arrayBuffer.byteLength > MAX_SPREADSHEET_BYTES) {
+      res.status(413).json({ error: "Ukuran file spreadsheet melebihi batas maksimal 10 MB." });
+      return;
+    }
+
+    const buffer = Buffer.from(arrayBuffer);
+    res.setHeader("Content-Type", sanitizeOutputContentType(contentType || "text/csv; charset=utf-8"));
     res.status(200).send(buffer);
   } catch (error: any) {
     console.error("Error fetching spreadsheet URL:", error);

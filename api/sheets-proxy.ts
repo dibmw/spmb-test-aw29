@@ -1,4 +1,21 @@
-const ALLOWED_URL_PATTERN = /^https:\/\/script\.google\.com\/macros\/s\/AKfy[a-zA-Z0-9_-]+\/exec(\?.*)?$/;
+const OFFICIAL_GAS_BASE_URL = (
+  process.env.GAS_EXEC_URL ||
+  "https://script.google.com/macros/s/AKfycbyCOLKJEtL480pr5f3YJP4nNq80OiBgeInZI6XWVNvQC1prD4K-8LX7K85UjxiEjOFJ/exec"
+).trim();
+
+function isAllowedOfficialGasUrl(rawUrl: string): boolean {
+  try {
+    const parsedTarget = new URL(rawUrl);
+    const parsedOfficial = new URL(OFFICIAL_GAS_BASE_URL);
+    return (
+      parsedTarget.protocol === "https:" &&
+      parsedTarget.origin === parsedOfficial.origin &&
+      parsedTarget.pathname === parsedOfficial.pathname
+    );
+  } catch {
+    return false;
+  }
+}
 
 export default async function sheetsProxy(req: any, res: any) {
   // Hanya izinkan HTTP POST ke proxy endpoint
@@ -15,11 +32,11 @@ export default async function sheetsProxy(req: any, res: any) {
     return;
   }
 
-  // 1. SSRF Guard: Validasi protokol, domain, dan path Google Apps Script
+  // 1. SSRF & Secret-Exfiltration Guard: Kunci hanya ke deployment GAS resmi sekolah
   const trimmedUrl = url.trim();
-  if (!ALLOWED_URL_PATTERN.test(trimmedUrl)) {
+  if (!isAllowedOfficialGasUrl(trimmedUrl)) {
     res.status(403).json({
-      error: "Akses Ditolak: URL tujuan tidak diizinkan. Hanya endpoint Google Apps Script resmi yang diperbolehkan.",
+      error: "Akses Ditolak: URL tujuan tidak diizinkan. Hanya endpoint Google Apps Script resmi sekolah yang diperbolehkan.",
     });
     return;
   }

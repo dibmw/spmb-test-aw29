@@ -113,13 +113,13 @@ export default function App() {
     setSesiUjianList(apiService.getSesiUjianList());
 
     if (isFirebaseConfigured) {
-      // Real-time Firestore Listeners (Data Publik: Jadwal, Presensi, Sesi)
+      // Real-time Firestore Listeners (Publik hanya menerima jadwal Aktif, Presensi, Sesi)
       const unsubJadwal = subscribeToJadwal((data) => {
         if (data.length > 0) {
           setJadwalList(data);
           localStorage.setItem('spmb29_jadwal', JSON.stringify(data));
         }
-      });
+      }, !existingSession);
       const unsubPresensi = subscribeToPresensi((data) => {
         setPresensiList(data);
         localStorage.setItem('spmb29_presensi', JSON.stringify(data));
@@ -157,6 +157,12 @@ export default function App() {
 
     setNilaiList(apiService.getNilaiList());
 
+    const unsubJadwalAll = subscribeToJadwal((data) => {
+      if (data.length > 0) {
+        setJadwalList(data);
+        localStorage.setItem('spmb29_jadwal', JSON.stringify(data));
+      }
+    }, false);
     const unsubNilai = subscribeToNilai((data) => {
       setNilaiList(data);
       localStorage.setItem('spmb29_nilai', JSON.stringify(data));
@@ -168,6 +174,7 @@ export default function App() {
     });
 
     return () => {
+      if (unsubJadwalAll) unsubJadwalAll();
       if (unsubNilai) unsubNilai();
       if (unsubPenguji) unsubPenguji();
     };

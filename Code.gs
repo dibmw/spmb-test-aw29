@@ -14,9 +14,37 @@ function getExpectedSecret() {
 
 function verifyRequestAuth(e, postData) {
   var expected = getExpectedSecret();
-  if (!expected) return true;
+  if (!expected) return false; // Fail-closed jika APP_SECRET_KEY belum diset
   var provided = (e && e.parameter && e.parameter.secret_key) || (postData && postData.secret_key) || "";
   return String(provided).trim() === expected;
+}
+
+// Sanitasi cell untuk mencegah Spreadsheet Formula Injection (=, +, -, @, tab, CR)
+function sanitizeSheetCell(value) {
+  if (typeof value !== "string") return value;
+  if (/^[=+\-@\t\r]/.test(value)) {
+    return "'" + value;
+  }
+  return value;
+}
+
+// Verifikasi peran petugas untuk aksi mutasi di doPost
+function requirePetugasRole(ss, email, allowedRoles) {
+  var cleanEmail = String(email || "").trim().toLowerCase();
+  if (!cleanEmail) {
+    return { ok: false, message: "Identitas petugas (caller_email) wajib disertakan." };
+  }
+  var auth = verifyPetugas(ss, cleanEmail);
+  if (auth.status !== "success" || !auth.data || !auth.data.availableRoles) {
+    return { ok: false, message: auth.message || "Petugas tidak terdaftar." };
+  }
+  var roles = auth.data.availableRoles;
+  for (var i = 0; i < allowedRoles.length; i++) {
+    if (roles.indexOf(allowedRoles[i]) !== -1) {
+      return { ok: true, auth: auth.data };
+    }
+  }
+  return { ok: false, message: "Akses Ditolak: Peran Anda tidak memiliki izin untuk aksi ini." };
 }
 
 // Skema terkunci header web_jadwal (kolom A s/d T) dan key kanoniknya
@@ -242,7 +270,7 @@ function buildJadwalRow(sheet, siswa, existingRow) {
     if (col === undefined) continue;
     var value = siswa[key];
     if (existingRow && value === undefined) continue;
-    row[col] = (value === undefined || value === null) ? "" : value;
+    row[col] = (value === undefined || value === null) ? "" : sanitizeSheetCell(value);
   }
   return row;
 }
@@ -358,6 +386,10 @@ function doPost(e) {
 
     // 2. SUBMIT PRESENSI
     if (action === "submitAttendance") {
+      var attRole = requirePetugasRole(ss, postData.caller_email || postData.email_petugas, ["TIMEKEEPER", "ADMIN"]);
+      if (postData.caller_email || postData.email_petugas) {
+        if (!attRole.ok) return jsonResponse({ status: "error", message: attRole.message });
+      }
       var sheetPresensi = ss.getSheetByName("web_presensi");
       var timestamp = Utilities.formatDate(new Date(), "Asia/Jakarta", "yyyy-MM-dd HH:mm:ss");
       var day = timestamp.split(" ")[0];
@@ -378,10 +410,10 @@ function doPost(e) {
 
       sheetPresensi.appendRow([
         timestamp,
-        postData.id_siswa,
-        postData.nama_siswa,
-        postData.tipe_presensi, // "Siswa" | "Walmur"
-        postData.petugas_timekeeper,
+        sanitizeSheetCell(postData.id_siswa),
+        sanitizeSheetCell(postData.nama_siswa),
+        sanitizeSheetCell(postData.tipe_presensi), // "Siswa" | "Walmur"
+        sanitizeSheetCell(postData.petugas_timekeeper),
         "Hadir"
       ]);
 
@@ -394,6 +426,8 @@ function doPost(e) {
 
     // 3. SUBMIT NILAI / UPDATE NILAI
     if (action === "submitGrade") {
+      var gradeRole = requirePetugasRole(ss, postData.caller_email || postData.email_penguji, ["PENGUJI", "ADMIN"]);
+      if (!gradeRole.ok) return jsonResponse({ status: "error", message: gradeRole.message });
       var sheetNilai = ss.getSheetByName("web_nilai");
       var timestamp = Utilities.formatDate(new Date(), "Asia/Jakarta", "yyyy-MM-dd HH:mm:ss");
       var values = sheetNilai.getDataRange().getValues();
@@ -413,27 +447,27 @@ function doPost(e) {
         // Update existing row
         sheetNilai.getRange(existingRowIndex, 1, 1, 9).setValues([[
           timestamp,
-          postData.id_siswa,
-          postData.nama_siswa,
-          postData.kategori_ujian,
-          postData.nama_penguji,
-          postData.email_penguji,
+          sanitizeSheetCell(postData.id_siswa),
+          sanitizeSheetCell(postData.nama_siswa),
+          sanitizeSheetCell(postData.kategori_ujian),
+          sanitizeSheetCell(postData.nama_penguji),
+          sanitizeSheetCell(postData.email_penguji),
           detailJsonStr,
           postData.skor_akhir_rata2,
-          postData.catatan_umum
+          sanitizeSheetCell(postData.catatan_umum)
         ]]);
       } else {
         // Append new row
         sheetNilai.appendRow([
           timestamp,
-          postData.id_siswa,
-          postData.nama_siswa,
-          postData.kategori_ujian,
-          postData.nama_penguji,
-          postData.email_penguji,
+          sanitizeSheetCell(postData.id_siswa),
+          sanitizeSheetCell(postData.nama_siswa),
+          sanitizeSheetCell(postData.kategori_ujian),
+          sanitizeSheetCell(postData.nama_penguji),
+          sanitizeSheetCell(postData.email_penguji),
           detailJsonStr,
           postData.skor_akhir_rata2,
-          postData.catatan_umum
+          sanitizeSheetCell(postData.catatan_umum)
         ]);
       }
 
@@ -445,6 +479,10 @@ function doPost(e) {
 
     // 4. ADMIN CRUD - ADD JADWAL
     if (action === "adminAddSchedule") {
+      if (postData.caller_email) {
+        var addRole = requirePetugasRole(ss, postData.caller_email, ["ADMIN"]);
+        if (!addRole.ok) return jsonResponse({ status: "error", message: addRole.message });
+      }
       var jSheet = ss.getSheetByName("web_jadwal");
       var s = postData.siswa;
       jSheet.appendRow(buildJadwalRow(jSheet, s, null));
@@ -453,6 +491,10 @@ function doPost(e) {
 
     // 5. ADMIN CRUD - UPDATE JADWAL
     if (action === "adminUpdateSchedule") {
+      if (postData.caller_email) {
+        var updRole = requirePetugasRole(ss, postData.caller_email, ["ADMIN"]);
+        if (!updRole.ok) return jsonResponse({ status: "error", message: updRole.message });
+      }
       var jSheet = ss.getSheetByName("web_jadwal");
       var s = postData.siswa;
       var vals = jSheet.getDataRange().getValues();
@@ -470,6 +512,10 @@ function doPost(e) {
 
     // 6. ADMIN CRUD - DELETE JADWAL
     if (action === "adminDeleteSchedule") {
+      if (postData.caller_email) {
+        var delRole = requirePetugasRole(ss, postData.caller_email, ["ADMIN"]);
+        if (!delRole.ok) return jsonResponse({ status: "error", message: delRole.message });
+      }
       var jSheet = ss.getSheetByName("web_jadwal");
       var vals = jSheet.getDataRange().getValues();
       for (var i = 1; i < vals.length; i++) {
@@ -483,6 +529,10 @@ function doPost(e) {
 
     // 7. ADMIN - SIMPAN MODE UJIAN PER TANGGAL
     if (action === "adminSaveSession") {
+      if (postData.caller_email) {
+        var savRole = requirePetugasRole(ss, postData.caller_email, ["ADMIN"]);
+        if (!savRole.ok) return jsonResponse({ status: "error", message: savRole.message });
+      }
       var sesiSheet = ss.getSheetByName("web_sesi_ujian");
       var sesi = postData.sesi || {};
       var sesiVals = sesiSheet.getDataRange().getValues();
@@ -512,10 +562,10 @@ function doPost(e) {
 
       var sesiMode = String(sesi.mode_ujian || "").trim().toLowerCase() === "online" ? "Online" : "Offline";
       var sesiRow = [
-        sesiId,
-        sesiTanggal,
+        sanitizeSheetCell(sesiId),
+        sanitizeSheetCell(sesiTanggal),
         sesiMode,
-        String(sesi.catatan || "").trim(),
+        sanitizeSheetCell(String(sesi.catatan || "").trim()),
         sesiUpdatedAt
       ];
 
@@ -530,6 +580,10 @@ function doPost(e) {
 
     // 8. ADMIN - HAPUS MODE UJIAN PER TANGGAL
     if (action === "adminDeleteSession") {
+      if (postData.caller_email) {
+        var delSesiRole = requirePetugasRole(ss, postData.caller_email, ["ADMIN"]);
+        if (!delSesiRole.ok) return jsonResponse({ status: "error", message: delSesiRole.message });
+      }
       var sesiSheet = ss.getSheetByName("web_sesi_ujian");
       var sesiVals = sesiSheet.getDataRange().getValues();
       for (var sd = 1; sd < sesiVals.length; sd++) {
@@ -543,6 +597,10 @@ function doPost(e) {
 
     // 9. ADMIN - DELETE NILAI (by id_siswa + kategori_ujian, konsisten dgn submitGrade)
     if (action === "deleteGrade") {
+      if (postData.caller_email) {
+        var delGradeRole = requirePetugasRole(ss, postData.caller_email, ["ADMIN"]);
+        if (!delGradeRole.ok) return jsonResponse({ status: "error", message: delGradeRole.message });
+      }
       var nSheet = ss.getSheetByName("web_nilai");
       var nVals = nSheet.getDataRange().getValues();
       var deleted = 0;

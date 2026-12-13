@@ -13,8 +13,13 @@ const firebaseConfig = {
   appId: process.env.VITE_FIREBASE_APP_ID
 };
 
-const GAS_URL = 'https://script.google.com/macros/s/AKfycbyCOLKJEtL480pr5f3YJP4nNq80OiBgeInZI6XWVNvQC1prD4K-8LX7K85UjxiEjOFJ/exec';
-const SECRET_KEY = process.env.APP_SECRET_KEY || process.env.VITE_APP_SECRET_KEY || 'aa84e8445d76e5a72a983e78826fdb87';
+const GAS_URL = process.env.GAS_EXEC_URL || 'https://script.google.com/macros/s/AKfycbyCOLKJEtL480pr5f3YJP4nNq80OiBgeInZI6XWVNvQC1prD4K-8LX7K85UjxiEjOFJ/exec';
+const SECRET_KEY = (process.env.APP_SECRET_KEY || '').trim();
+
+if (!SECRET_KEY) {
+  console.error('❌ Error: APP_SECRET_KEY belum diset di environment/.env!');
+  process.exit(1);
+}
 
 async function runMigration() {
   console.log('🚀 Memulai migrasi data dari Google Spreadsheet ke Firebase Firestore...');

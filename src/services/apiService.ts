@@ -103,6 +103,12 @@ class ApiService {
 
   // Kirim POST ke GAS melalui serverless proxy dengan retry
   private async pushWithRetry(body: unknown, attempts = 3): Promise<void> {
+    const session = this.getCurrentSession();
+    const payload =
+      body && typeof body === 'object' && !Array.isArray(body) && session?.email
+        ? { ...(body as Record<string, unknown>), caller_email: session.email }
+        : body;
+
     for (let i = 0; i < attempts; i++) {
       try {
         const res = await fetch('/api/sheets-proxy', {
@@ -111,7 +117,7 @@ class ApiService {
           body: JSON.stringify({
             url: this.gasUrl,
             method: 'POST',
-            body: body
+            body: payload
           })
         });
         if (res.ok) return;

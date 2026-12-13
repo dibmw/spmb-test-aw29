@@ -59,10 +59,14 @@ export const COLLECTIONS = {
 // REAL-TIME SUBSCRIBERS (WITH ROBUST STRING NORMALIZATION)
 // ==========================================
 
-export function subscribeToJadwal(callback: (jadwal: SiswaJadwal[]) => void): Unsubscribe | null {
+export function subscribeToJadwal(
+  callback: (jadwal: SiswaJadwal[]) => void,
+  activeOnly = false
+): Unsubscribe | null {
   if (!db) return null;
   const colRef = collection(db, COLLECTIONS.JADWAL);
-  return onSnapshot(colRef, (snapshot) => {
+  const targetQuery = activeOnly ? query(colRef, where('status', '==', 'Aktif')) : colRef;
+  return onSnapshot(targetQuery, (snapshot) => {
     const list: SiswaJadwal[] = [];
     snapshot.forEach((docSnap) => {
       const item = docSnap.data() as any;
