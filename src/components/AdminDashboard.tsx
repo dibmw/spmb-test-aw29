@@ -35,6 +35,7 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
+  Link2,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import {
@@ -59,7 +60,12 @@ import {
 } from "../types/spmb";
 import { apiService } from "../services/apiService";
 import { isFirebaseConfigured } from "../services/firebase";
-import { downloadJadwalCsvTemplate, parseJadwalFile } from "../utils/csvJadwal";
+import {
+  downloadJadwalCsvTemplate,
+  parseJadwalFile,
+  parseJadwalFromUrl,
+  ParseJadwalResult,
+} from "../utils/csvJadwal";
 import {
   buildPresentIncompleteRows,
   buildGradedButAbsentRows,
@@ -429,9 +435,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     incoming: SiswaJadwal;
   } | null>(null);
 
-  // Bulk Import CSV/Excel State
+  // Bulk Import CSV/Excel/Link State
   const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
+  const [bulkImportMode, setBulkImportMode] = useState<"file" | "url">("file");
   const [bulkImportFile, setBulkImportFile] = useState<File | null>(null);
+  const [bulkImportUrl, setBulkImportUrl] = useState("");
+  const [isFetchingBulkUrl, setIsFetchingBulkUrl] = useState(false);
   const [bulkParsedData, setBulkParsedData] = useState<SiswaJadwal[]>([]);
   const [bulkParseErrors, setBulkParseErrors] = useState<string[]>([]);
   const [showOnlyBulkDuplicates, setShowOnlyBulkDuplicates] = useState(false);
@@ -1330,13 +1339,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const openBulkImportModal = () => {
+    setBulkImportMode("file");
     setBulkImportFile(null);
+    setBulkImportUrl("");
+    setIsFetchingBulkUrl(false);
     setBulkParsedData([]);
     setBulkParseErrors([]);
     setShowOnlyBulkDuplicates(false);
     setIsBulkDuplicateConfirmOpen(false);
     setExpandedConflictKeys({});
     setIsBulkImportOpen(true);
+  };
+
+  const applyBulkParseResult = (
+    res: ParseJadwalResult,
+    sourceLabel: "file" | "spreadsheet",
+  ) => {
+    setBulkParsedData(res.valid);
+    setBulkParseErrors(res.errors);
+    setShowOnlyBulkDuplicates(false);
+    setIsBulkDuplicateConfirmOpen(false);
+
+    if (res.valid.length === 0) {
+      showToast(
+        sourceLabel === "file" ? "File Tidak Valid" : "Spreadsheet Tidak Valid",
+        `Tidak ditemukan baris data yang valid dalam ${sourceLabel}.`,
+        "error",
+      );
+    } else {
+      showToast(
+        sourceLabel === "file" ? "File Terbaca" : "Spreadsheet Terbaca",
+        `${res.valid.length} data calon siswa berhasil diurai.`,
+        "info",
+      );
+    }
   };
 
   const handleSelectBulkFile = async (
@@ -1348,24 +1384,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     try {
       const res = await parseJadwalFile(file);
       setBulkImportFile(file);
-      setBulkParsedData(res.valid);
-      setBulkParseErrors(res.errors);
-      setShowOnlyBulkDuplicates(false);
-      setIsBulkDuplicateConfirmOpen(false);
-
-      if (res.valid.length === 0) {
-        showToast(
-          "File Tidak Valid",
-          "Tidak ditemukan baris data yang valid dalam file.",
-          "error",
-        );
-      } else {
-        showToast(
-          "File Terbaca",
-          `${res.valid.length} data calon siswa berhasil diurai.`,
-          "info",
-        );
-      }
+      applyBulkParseResult(res, "file");
     } catch (err: any) {
       showToast(
         "Gagal Membaca File",
@@ -1375,6 +1394,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setBulkImportFile(null);
       setBulkParsedData([]);
       setBulkParseErrors([]);
+    }
+  };
+
+  const handleFetchBulkUrl = async () => {
+    if (!bulkImportUrl.trim()) {
+      showToast(
+        "Link Kosong",
+        "Masukkan link Google Spreadsheet atau URL CSV terlebih dahulu.",
+        "error",
+      );
+      return;
+    }
+
+    setIsFetchingBulkUrl(true);
+    try {
+      const res = await parseJadwalFromUrl(bulkImportUrl);
+      setBulkImportFile(null);
+      applyBulkParseResult(res, "spreadsheet");
+    } catch (err: any) {
+      showToast(
+        "Gagal Memuat Spreadsheet",
+        err.message || "Pastikan link valid dan dapat diakses publik.",
+        "error",
+      );
+      setBulkParsedData([]);
+      setBulkParseErrors([]);
+    } finally {
+      setIsFetchingBulkUrl(false);
     }
   };
 
@@ -1395,6 +1442,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         setIsBulkDuplicateConfirmOpen(false);
         setIsBulkImportOpen(false);
         setBulkImportFile(null);
+        setBulkImportUrl("");
         setBulkParsedData([]);
         setBulkParseErrors([]);
         setShowOnlyBulkDuplicates(false);
@@ -5433,8 +5481,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </button>
                 </div>
                 <p className="text-[11px] text-amber-900 leading-relaxed">
-                  Unggah file berformat <strong>.csv</strong> atau{" "}
-                  <strong>.xlsx</strong>. Jika kolom{" "}
+                  Unggah file berformat <strong>.csv</strong> /{" "}
+                  <strong>.xlsx</strong> atau tempelkan{" "}
+                  <strong>link Google Spreadsheet</strong>. Jika kolom{" "}
                   <code className="bg-amber-100 px-1 rounded font-bold font-mono">
                     id
                   </code>{" "}
@@ -5444,17 +5493,94 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </p>
               </div>
 
-              {/* Upload Input */}
-              <div>
-                <label className="font-bold text-slate-800 block mb-2">
-                  Pilih File CSV / Excel:
-                </label>
-                <input
-                  type="file"
-                  accept=".csv, .xlsx, .xls"
-                  onChange={handleSelectBulkFile}
-                  className="w-full text-xs text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-[#1E3A8A] file:text-white hover:file:bg-blue-900 cursor-pointer border border-slate-200 rounded-xl p-2 bg-slate-50"
-                />
+              {/* Pilih Sumber Data: File vs Link Spreadsheet */}
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBulkImportMode("file");
+                      setBulkParsedData([]);
+                      setBulkParseErrors([]);
+                    }}
+                    className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      bulkImportMode === "file"
+                        ? "bg-white text-[#1E3A8A] shadow-sm border border-slate-200"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload File CSV / Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBulkImportMode("url");
+                      setBulkImportFile(null);
+                      setBulkParsedData([]);
+                      setBulkParseErrors([]);
+                    }}
+                    className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      bulkImportMode === "url"
+                        ? "bg-white text-[#1E3A8A] shadow-sm border border-slate-200"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>Link Spreadsheet</span>
+                  </button>
+                </div>
+
+                {bulkImportMode === "file" ? (
+                  <div>
+                    <label className="font-bold text-slate-800 block mb-2">
+                      Pilih File CSV / Excel:
+                    </label>
+                    <input
+                      type="file"
+                      accept=".csv, .xlsx, .xls"
+                      onChange={handleSelectBulkFile}
+                      className="w-full text-xs text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-[#1E3A8A] file:text-white hover:file:bg-blue-900 cursor-pointer border border-slate-200 rounded-xl p-2 bg-slate-50"
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <label className="font-bold text-slate-800 block">
+                      Link Google Spreadsheet / URL CSV:
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="url"
+                        value={bulkImportUrl}
+                        onChange={(e) => setBulkImportUrl(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleFetchBulkUrl();
+                          }
+                        }}
+                        placeholder="https://docs.google.com/spreadsheets/d/..."
+                        className="flex-1 px-3 py-2.5 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/30 focus:border-[#1E3A8A]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleFetchBulkUrl}
+                        disabled={isFetchingBulkUrl || !bulkImportUrl.trim()}
+                        className="px-4 py-2.5 bg-[#1E3A8A] hover:bg-blue-900 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${isFetchingBulkUrl ? "animate-spin" : ""}`}
+                        />
+                        <span>{isFetchingBulkUrl ? "Memuat..." : "Muat Data"}</span>
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      Pastikan akses berbagi Google Spreadsheet diatur ke{" "}
+                      <strong>Siapa saja yang memiliki link</strong> (Anyone with
+                      the link can view) atau gunakan link CSV/XLSX langsung.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Preview Hasil Parsing */}

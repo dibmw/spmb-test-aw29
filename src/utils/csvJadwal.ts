@@ -100,9 +100,81 @@ export interface ParseJadwalResult {
   errors: string[];
 }
 
-// Parse uploaded CSV / Excel file into standardized SiswaJadwal[]
-export async function parseJadwalFile(file: File): Promise<ParseJadwalResult> {
-  const buffer = await file.arrayBuffer();
+export interface NormalizedSpreadsheetUrl {
+  fetchUrl: string;
+  sourceType: 'google-sheets' | 'direct-url';
+}
+
+export function normalizeSpreadsheetUrl(inputUrl: string): NormalizedSpreadsheetUrl {
+  const trimmed = String(inputUrl || '').trim();
+  if (!trimmed) {
+    throw new Error('Link spreadsheet tidak boleh kosong.');
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Format link tidak valid. Pastikan diawali dengan https://');
+  }
+
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Link harus menggunakan protokol https:// atau http://');
+  }
+
+  const isGoogleDocs = parsed.hostname === 'docs.google.com';
+  if (isGoogleDocs && parsed.pathname.includes('/spreadsheets/')) {
+    const hashGidMatch = parsed.hash.match(/gid=(\d+)/);
+    const gid = parsed.searchParams.get('gid') || (hashGidMatch ? hashGidMatch[1] : null);
+
+    // Published to web: /spreadsheets/d/e/<PUB_ID>/pubhtml atau /spreadsheets/d/<ID>/pubhtml
+    const pubMatch = parsed.pathname.match(/^(\/spreadsheets\/d\/(?:e\/)?[^/]+)\/pub(?:html)?\/?$/);
+    if (pubMatch) {
+      const exportUrl = new URL(`https://docs.google.com${pubMatch[1]}/pub`);
+      exportUrl.searchParams.set('output', 'csv');
+      if (gid) {
+        exportUrl.searchParams.set('gid', gid);
+        exportUrl.searchParams.set('single', 'true');
+      }
+      return { fetchUrl: exportUrl.toString(), sourceType: 'google-sheets' };
+    }
+
+    // Standard Google Sheets URL: /spreadsheets/d/<ID>/...
+    const docMatch = parsed.pathname.match(/^\/spreadsheets\/d\/(?!e\/)([^/]+)/);
+    if (docMatch) {
+      const sheetId = docMatch[1];
+      if (parsed.pathname.includes('/gviz/tq')) {
+        const gvizUrl = new URL(parsed.toString());
+        gvizUrl.searchParams.set('tqx', 'out:csv');
+        if (gid) gvizUrl.searchParams.set('gid', gid);
+        return { fetchUrl: gvizUrl.toString(), sourceType: 'google-sheets' };
+      }
+
+      const exportUrl = new URL(`https://docs.google.com/spreadsheets/d/${sheetId}/export`);
+      exportUrl.searchParams.set('format', 'csv');
+      if (gid) {
+        exportUrl.searchParams.set('gid', gid);
+      }
+      return { fetchUrl: exportUrl.toString(), sourceType: 'google-sheets' };
+    }
+  }
+
+  return { fetchUrl: parsed.toString(), sourceType: 'direct-url' };
+}
+
+function isHtmlPayload(buffer: ArrayBuffer, contentType: string): boolean {
+  if (contentType.toLowerCase().includes('text/html')) {
+    return true;
+  }
+  const head = new TextDecoder('utf-8', { fatal: false })
+    .decode(buffer.slice(0, 256))
+    .trimStart()
+    .toLowerCase();
+  return head.startsWith('<!doctype html') || head.startsWith('<html');
+}
+
+// Parse ArrayBuffer (CSV / Excel) into standardized SiswaJadwal[]
+export function parseJadwalBuffer(buffer: ArrayBuffer): ParseJadwalResult {
   const workbook = XLSX.read(buffer, { type: 'array' });
   const sheetName = workbook.SheetNames[0];
   if (!sheetName) {
@@ -194,4 +266,75 @@ export async function parseJadwalFile(file: File): Promise<ParseJadwalResult> {
     totalParsed: rawRows.length,
     errors
   };
+}
+
+// Parse uploaded CSV / Excel file into standardized SiswaJadwal[]
+export async function parseJadwalFile(file: File): Promise<ParseJadwalResult> {
+  const buffer = await file.arrayBuffer();
+  return parseJadwalBuffer(buffer);
+}
+
+// Fetch and parse spreadsheet from Google Sheets link or direct CSV/Excel URL
+export async function parseJadwalFromUrl(inputUrl: string): Promise<ParseJadwalResult> {
+  const { fetchUrl } = normalizeSpreadsheetUrl(inputUrl);
+
+  let buffer: ArrayBuffer | null = null;
+  let contentType = '';
+
+  // 1. Coba lewat serverless proxy (/api/spreadsheet-fetch) agar bebas CORS & CSP di production
+  try {
+    const proxyRes = await fetch('/api/spreadsheet-fetch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: fetchUrl }),
+    });
+
+    const proxyContentType = (proxyRes.headers.get('content-type') || '').toLowerCase();
+
+    if (proxyRes.ok && !proxyContentType.includes('text/html')) {
+      buffer = await proxyRes.arrayBuffer();
+      contentType = proxyContentType;
+    } else if (proxyContentType.includes('application/json')) {
+      const errJson = await proxyRes.json().catch(() => null);
+      throw new Error(errJson?.error || `Gagal mengambil spreadsheet (HTTP ${proxyRes.status}).`);
+    }
+    // Jika 404/405 atau text/html (SPA fallback saat dev/static hosting), lanjut ke direct fetch
+  } catch (err: any) {
+    // Hanya rethrow jika error berasal dari respon JSON proxy yang valid
+    if (err instanceof Error && !err.message.includes('Failed to fetch')) {
+      throw err;
+    }
+  }
+
+  // 2. Fallback direct fetch (untuk local dev atau static hosting)
+  if (!buffer) {
+    let directRes: Response;
+    try {
+      directRes = await fetch(fetchUrl, { method: 'GET' });
+    } catch {
+      throw new Error(
+        'Gagal mengambil data dari link spreadsheet. Pastikan koneksi internet lancar dan spreadsheet dapat diakses publik.'
+      );
+    }
+
+    if (!directRes.ok) {
+      if (directRes.status === 401 || directRes.status === 403) {
+        throw new Error(
+          "Spreadsheet tidak dapat diakses. Pastikan akses berbagi Google Spreadsheet diatur ke 'Siapa saja yang memiliki link' (Anyone with the link)."
+        );
+      }
+      throw new Error(`Gagal mengambil data dari link (HTTP ${directRes.status}).`);
+    }
+
+    contentType = (directRes.headers.get('content-type') || '').toLowerCase();
+    buffer = await directRes.arrayBuffer();
+  }
+
+  if (isHtmlPayload(buffer, contentType)) {
+    throw new Error(
+      "Link mengembalikan halaman web/login, bukan data spreadsheet. Pastikan akses berbagi Google Spreadsheet diatur ke 'Siapa saja yang memiliki link' (Anyone with the link) atau sudah dipublikasikan ke web."
+    );
+  }
+
+  return parseJadwalBuffer(buffer);
 }

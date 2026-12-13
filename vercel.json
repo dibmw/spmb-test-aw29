@@ -7,6 +7,9 @@
   "functions": {
     "api/sheets-proxy.ts": {
       "maxDuration": 60
+    },
+    "api/spreadsheet-fetch.ts": {
+      "maxDuration": 30
     }
   },
   "rewrites": [
